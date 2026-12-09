@@ -93,6 +93,33 @@ export function sameCodes(a: Pick<Release, 'versionCodes'>, b: Pick<Release, 've
 }
 
 /**
+ * When `next` replaces a release with the same version codes (usually a draft
+ * prepared in Play Console), keep what the call didn't set: the release name,
+ * its release notes and the in-app update priority. Without this, turning a
+ * draft into a rollout would publish it without its "What's new" text (found in
+ * the first live dry run). Returns the release to write and what was kept.
+ */
+export function keepPreparedDetails(existing: Release[], next: Release): { release: Release; kept: string[] } {
+  const prepared = existing.find(r => sameCodes(r, next));
+  if (!prepared) return { release: next, kept: [] };
+  const release: Release = { ...next };
+  const kept: string[] = [];
+  if (release.name === undefined && prepared.name) {
+    release.name = prepared.name;
+    kept.push('name');
+  }
+  if (release.releaseNotes === undefined && prepared.releaseNotes?.length) {
+    release.releaseNotes = prepared.releaseNotes;
+    kept.push(`release notes (${prepared.releaseNotes.map(n => n.language).join(', ')})`);
+  }
+  if (release.inAppUpdatePriority === undefined && prepared.inAppUpdatePriority !== undefined) {
+    release.inAppUpdatePriority = prepared.inAppUpdatePriority;
+    kept.push('in-app update priority');
+  }
+  return { release, kept };
+}
+
+/**
  * Add `next` to a track's releases without throwing away the ones that must stay:
  *   - completed  supersedes the live releases; drafts stay;
  *   - inProgress / halted  keeps the completed release (it still serves everyone

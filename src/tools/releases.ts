@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { appPath, seg, type PlayClient } from '../google/client.js';
 import { withEdit, withReadEdit, type CommitOptions, type EditOutcome } from '../google/edits.js';
 import { InputError } from '../google/errors.js';
-import { decideDryRun, fractionToPercent, mergeRelease, rolloutFraction, sameCodes, type DryRunDecision } from '../google/safety.js';
+import { decideDryRun, fractionToPercent, keepPreparedDetails, mergeRelease, rolloutFraction, sameCodes, type DryRunDecision } from '../google/safety.js';
 import type { CountryAvailability, Release, ReleaseStatus, ReleaseSummary, Testers, Track } from '../google/types.js';
 import { bullets, formatNumber, humanEnum, table } from '../utils/format.js';
 import {
@@ -114,23 +114,30 @@ interface TrackChange {
   track: string;
   before: Release[];
   after: Release[];
+  /** What was kept from the release with the same version codes that this one replaced (name, notes...). */
+  kept?: string[];
 }
 
-/** Write `release` into a track, keeping the releases that must stay. */
+/**
+ * Write `release` into a track, keeping the releases that must stay, and the
+ * name, notes and priority of a same-code release it replaces (e.g. a draft).
+ */
 async function applyRelease(client: PlayClient, base: string, track: string, release: Release): Promise<TrackChange> {
   const before = (await readTrack(client, base, track)).releases ?? [];
-  const releases = mergeRelease(before, release);
+  const { release: next, kept } = keepPreparedDetails(before, release);
+  const releases = mergeRelease(before, next);
   const after = await writeTrack(client, base, track, releases);
-  return { track, before, after: after?.releases ?? releases };
+  return { track, before, after: after?.releases ?? releases, kept };
 }
 
 /** Answer of every release-changing tool: outcome, then the track before and after. */
 function trackChangeResult(summary: string, outcome: EditOutcome<TrackChange & { from_track?: string }>, decision: DryRunDecision, pkg: string) {
-  const { track, before, after } = outcome.result;
+  const { track, before, after, kept } = outcome.result;
   const lines = [
     ...outcomeLines(outcome, decision),
     '',
     `**Change:** ${summary} (\`${pkg}\`, track \`${track}\`)`,
+    ...(kept?.length ? ['', `_Kept from the release with the same version codes that this one replaces: ${kept.join(', ')}._`] : []),
     '',
     '#### Before',
     '',
@@ -406,8 +413,9 @@ export const createRelease = defineTool({
     'Release version codes that are already uploaded (by CI or in Play Console; play_list_bundles lists them) on a track. ' +
     'status is required: "completed" (everyone on the track), "inProgress" (staged rollout; rollout_percentage required) or ' +
     '"draft". The track\'s releases that must stay are kept: during a staged rollout the completed release keeps serving ' +
-    'everyone else. Production changes run as a dry run unless confirm_production is true; validate_only always does. ' +
-    'Commits fail rather than cancel changes already in review (see changes_in_review_behavior).',
+    'everyone else. A release with the same version codes (e.g. a draft prepared in Play Console) is replaced, keeping ' +
+    'its name, release notes and update priority unless given. Production changes run as a dry run unless ' +
+    'confirm_production is true; validate_only always does. Commits fail rather than cancel changes already in review.',
   inputSchema: {
     track: trackSchema(),
     version_codes: versionCodesSchema('Version codes to release, e.g. ["415"] (several for multi-APK releases)'),

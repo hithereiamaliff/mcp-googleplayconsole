@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 (2026-12-10)
+
+- `play_create_release` keeps the name, release notes and in-app update priority of the release it replaces (one with the same version codes, usually a draft prepared in Play Console), unless the call gives new ones, and says what it kept. Before, turning a draft into a rollout published it without its "What's new" text (found in the first live dry run).
+
 ## 1.0.1 (2026-12-10)
 
 Fixes from the first live run against Google Play.

@@ -160,7 +160,7 @@ Get the Google Groups that can install a closed testing track (alpha or a custom
 
 **Create a release from uploaded version codes**
 
-Release version codes that are already uploaded (by CI or in Play Console; play_list_bundles lists them) on a track. status is required: "completed" (everyone on the track), "inProgress" (staged rollout; rollout_percentage required) or "draft". The track's releases that must stay are kept: during a staged rollout the completed release keeps serving everyone else. Production changes run as a dry run unless confirm_production is true; validate_only always does. Commits fail rather than cancel changes already in review (see changes_in_review_behavior).
+Release version codes that are already uploaded (by CI or in Play Console; play_list_bundles lists them) on a track. status is required: "completed" (everyone on the track), "inProgress" (staged rollout; rollout_percentage required) or "draft". The track's releases that must stay are kept: during a staged rollout the completed release keeps serving everyone else. A release with the same version codes (e.g. a draft prepared in Play Console) is replaced, keeping its name, release notes and update priority unless given. Production changes run as a dry run unless confirm_production is true; validate_only always does. Commits fail rather than cancel changes already in review.
 
 - **Behaviour:** Changes existing state (overwrites a rollout, text, prices, permissions or a reply); only available when the connection allows writes; production tracks run as a dry run unless `confirm_production: true`; one edit per call, `validate_only` for a dry run.
 

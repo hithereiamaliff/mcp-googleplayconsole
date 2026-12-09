@@ -220,6 +220,56 @@ test('production releases are a dry run unless confirm_production is true', asyn
   await close();
 });
 
+test('releasing a draft keeps its name, release notes and priority unless new ones are given', async () => {
+  // Found in the first live dry run: rolling out a draft prepared in Play Console dropped its "What's new" text.
+  const draftOnProduction = (): FakeApp => ({
+    tracks: [
+      {
+        track: 'production',
+        releases: [
+          { name: '1.7.0 (420)', versionCodes: ['420'], status: 'draft', releaseNotes: [{ language: 'en-GB', text: 'Widgets and trip history' }], inAppUpdatePriority: 3 },
+          { name: '1.6.0 (414)', versionCodes: ['414'], status: 'completed', releaseNotes: [{ language: 'en-GB', text: 'First release' }] },
+        ],
+      },
+    ],
+  });
+  const google = fakeGoogle({}, apps(draftOnProduction()));
+  const { call, close } = await connect({ fetchImpl: google.fetch });
+  const res = await call('play_create_release', { track: 'production', version_codes: ['420'], status: 'inProgress', rollout_percentage: 10, confirm_production: true });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /Kept from the release with the same version codes that this one replaces: name, release notes \(en-GB\), in-app update priority/);
+  assert.match(res.text, /\| 1\.7\.0 \(420\) \| inProgress \| 420 \| staged 10% \| en-GB \|/);
+  const releases = google.state()!.tracks![0].releases!;
+  assert.deepEqual(
+    releases.map(r => `${r.versionCodes![0]}:${r.status}:${r.name}`),
+    ['414:completed:1.6.0 (414)', '420:inProgress:1.7.0 (420)'],
+    'the completed release keeps serving everyone else',
+  );
+  const rollout = releases.find(r => r.status === 'inProgress')!;
+  assert.deepEqual(rollout.releaseNotes, [{ language: 'en-GB', text: 'Widgets and trip history' }]);
+  assert.equal(rollout.inAppUpdatePriority, 3);
+  assert.equal(rollout.userFraction, 0.1);
+  await close();
+
+  // Notes and a name given in the call win; nothing is "kept" that was replaced on purpose.
+  const second = fakeGoogle({}, apps(draftOnProduction()));
+  const again = await connect({ fetchImpl: second.fetch });
+  const own = await again.call('play_create_release', {
+    track: 'production',
+    version_codes: ['420'],
+    status: 'completed',
+    release_name: '1.7.0',
+    release_notes: [{ language: 'en-GB', text: 'New notes' }],
+    confirm_production: true,
+  });
+  assert.equal(own.isError, false, own.text);
+  assert.match(own.text, /Kept from the release .*: in-app update priority\._/);
+  const live = second.state()!.tracks![0].releases!.find(r => r.status === 'completed')!;
+  assert.equal(live.name, '1.7.0');
+  assert.deepEqual(live.releaseNotes, [{ language: 'en-GB', text: 'New notes' }]);
+  await again.close();
+});
+
 test('a staged rollout without a percentage is refused before anything is sent', async () => {
   const google = fakeGoogle({}, apps());
   const { call, close } = await connect({ fetchImpl: google.fetch });
