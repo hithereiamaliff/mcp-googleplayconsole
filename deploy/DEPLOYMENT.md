@@ -60,15 +60,17 @@ https://www.googleapis.com/auth/androidpublisher
 https://www.googleapis.com/auth/playdeveloperreporting
 ```
 
-Use the client ID, client secret and refresh token locally (`PLAY_OAUTH_*`) or when self-hosting (`X-Play-Client-Id`, `X-Play-Client-Secret`, `X-Play-Refresh-Token`). The hosted connector ([below](#the-key-service-connector)) takes a service account key only.
+To make the refresh token in [OAuth Playground](https://developers.google.com/oauthplayground): open the settings (gear icon), tick **Use your own OAuth credentials** and enter the client ID and secret; paste both scopes into **Input your own scopes**, **Authorize APIs** and sign in with a Google account that has the Play Console permissions you need; then **Exchange authorization code for tokens** and copy the refresh token.
+
+Use the client ID, client secret and refresh token in the key portal's three OAuth fields (option B, [below](#the-key-service-connector)), locally (`PLAY_OAUTH_*`) or when self-hosting (`X-Play-Client-Id`, `X-Play-Client-Secret`, `X-Play-Refresh-Token`). The server then acts as that account: with the owner's account it can see and, with write tools on, change everything the owner can (production releases still need confirming).
 
 ---
 
 ## Using the hosted server
 
-1. Get a service account key as above.
+1. Get a service account key or an OAuth refresh token as above.
 2. Sign in at **https://mcpkeys.techmavie.digital** and create a **Google Play Console** connection:
-   - paste the service account JSON;
+   - paste the service account JSON (option A), or fill in the OAuth Client ID, Client Secret and Refresh Token (option B);
    - optionally set a **Default App** (package name, e.g. `com.example.app`) so tools work without naming the app;
    - optionally set your **Developer Account ID** (the number in your Play Console URL, `play.google.com/console/developers/<number>`) so the user and permission tools work without naming it;
    - type `yes` in **Allow Write Tools** only if the assistant should be able to release, change rollouts, reply to reviews, edit listings or the catalog, or act on purchases. Production releases still run as a dry run until a call confirms them.
@@ -201,16 +203,19 @@ The workflow expects the checkout at `/opt/mcp-servers/googleplayconsole`, with 
 
 ## The key-service connector
 
-Hosted mode uses the `google-play-console` connector in [mcp-key-service](https://github.com/hithereiamaliff/mcp-key-service) (`src/connectors.ts`). It takes a service account key only:
+Hosted mode uses the `google-play-console` connector in [mcp-key-service](https://github.com/hithereiamaliff/mcp-key-service) (`src/connectors.ts`). It takes a service account key (option A) or all three OAuth values (option B):
 
 | Portal field | Credential key | Rules |
 |---|---|---|
-| Service Account JSON Key | `play_service_account_json` | Required. The whole `.json` key file, or base64 of it. Must be a `service_account` key with `client_email` and `private_key`. |
+| Service Account JSON Key | `play_service_account_json` | Option A. The whole `.json` key file, or base64 of it: a `service_account` key with `client_email` and `private_key` (a gcloud `authorized_user` file works too). |
+| OAuth Client ID (option B) | `play_oauth_client_id` | Option B, with the next two. |
+| OAuth Client Secret (option B) | `play_oauth_client_secret` | Option B. |
+| OAuth Refresh Token (option B) | `play_oauth_refresh_token` | Option B. Made with both Play scopes; the OAuth app must be published, or the token expires after 7 days. |
 | Default App (package name) | `play_default_package` | Optional. An Android package name, e.g. `com.example.app`. |
 | Developer Account ID | `play_developer_id` | Optional. The number in the Play Console URL (`play.google.com/console/developers/<number>`), 5 to 25 digits. The default for the user and permission tools. |
 | Allow Write Tools | `play_allow_writes` | Optional. `yes` shows the write tools. |
 
-The portal checks these when a connection is saved, with the same rules this server applies. Only the server ID `google-play-console` can resolve these keys, and the portal gives users the URL `https://mcp.techmavie.digital/googleplayconsole/mcp/usr_...`. This server would also read `play_oauth_client_id`, `play_oauth_client_secret` and `play_oauth_refresh_token`, should a connector ever offer OAuth.
+The portal checks these when a connection is saved, with the same rules this server applies: a key or all three OAuth values must be there. Only the server ID `google-play-console` can resolve these keys, and the portal gives users the URL `https://mcp.techmavie.digital/googleplayconsole/mcp/usr_...`.
 
 To run your own deployment behind the key service, register this server there: add `google-play-console:<token>` to its `INTERNAL_SERVER_TOKENS` (the same token as `KEY_SERVICE_TOKEN` in this server's `.env`), then restart the key service so it reads the new token.
 

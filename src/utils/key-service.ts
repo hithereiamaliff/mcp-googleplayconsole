@@ -17,9 +17,9 @@
  *   non-JSON, or neither a service account key nor OAuth fields  → malformed_response
  *
  * The live `google-play-console` connector in mcp-key-service (fields listed in
- * deploy/DEPLOYMENT.md) stores a service account key, plus an optional default
- * app, developer account ID and allow-writes flag. OAuth fields are read too,
- * should a connector ever offer them.
+ * deploy/DEPLOYMENT.md) stores a service account key or an OAuth client ID,
+ * secret and refresh token, plus an optional default app, developer account ID
+ * and allow-writes flag.
  *
  * Successful lookups are cached for 60s, rejected keys for 10s, and concurrent
  * lookups for the same key share one request.
