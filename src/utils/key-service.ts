@@ -16,8 +16,10 @@
  *   5xx, timeout, network error                                   → service_unavailable
  *   non-JSON, or neither a service account key nor OAuth fields  → malformed_response
  *
- * The proposed connector definition is in deploy/DEPLOYMENT.md. OAuth fields
- * and a default developer account ID are read too when a connector provides them.
+ * The live `google-play-console` connector in mcp-key-service (fields listed in
+ * deploy/DEPLOYMENT.md) stores a service account key, plus an optional default
+ * app, developer account ID and allow-writes flag. OAuth fields are read too,
+ * should a connector ever offer them.
  *
  * Successful lookups are cached for 60s, rejected keys for 10s, and concurrent
  * lookups for the same key share one request.
