@@ -338,6 +338,78 @@ test('play_update_testers adds and removes groups and shows the difference', asy
 });
 
 // =============================================================================
+// One open edit per account and app (found in the first live run)
+// =============================================================================
+
+test('edits of one app run one at a time, so tools called together do not delete each other\'s edits', async () => {
+  const google = fakeGoogle({}, apps());
+  const { call, close } = await connect({ fetchImpl: google.fetch });
+  const results = await Promise.all([
+    call('play_list_tracks', {}),
+    call('play_list_listings', {}),
+    call('play_get_app_details', {}),
+    call('play_list_bundles', {}),
+    call('play_update_testers', { track: 'alpha', add: ['qa2@googlegroups.com'] }),
+  ]);
+  for (const result of results) assert.equal(result.isError, false, result.text);
+  // Each edit is finished (read, committed or deleted) before the next one opens.
+  const ids = google.apiCalls().flatMap(r => /\/edits\/edit-(\d+)/.exec(r.path)?.[1] ?? []).map(Number);
+  assert.deepEqual(ids, [...ids].sort((a, b) => a - b));
+  assert.equal(google.calls('POST', /\/edits$/).length, 5, 'one edit per call, none repeated');
+  assert.deepEqual(google.openEdits(), []);
+  assert.ok(google.state()!.testers!.alpha.includes('qa2@googlegroups.com'));
+  await close();
+});
+
+test('a read whose edit Google discards midway starts again in a fresh edit, at most three times', async () => {
+  const discardedBySomeoneElse = () => {
+    google.discardEdits(PKG); // e.g. a change in Play Console
+    return googleError(400, 'This Edit has been deleted.');
+  };
+  const google = fakeGoogle({ [`GET ${P}/edits/edit-1/tracks`]: discardedBySomeoneElse }, apps());
+  const { call, close } = await connect({ fetchImpl: google.fetch });
+  const tracks = await call('play_list_tracks', {});
+  assert.equal(tracks.isError, false, tracks.text);
+  assert.match(tracks.text, /production/);
+  assert.equal(google.calls('POST', /\/edits$/).length, 2);
+  await close();
+
+  const always = fakeGoogle(
+    Object.fromEntries([1, 2, 3, 4].map(n => [`GET ${P}/edits/edit-${n}/tracks`, () => googleError(400, 'This Edit has been deleted.')])),
+    apps(),
+  );
+  const second = await connect({ fetchImpl: always.fetch });
+  const failed = await second.call('play_list_tracks', {});
+  assert.equal(failed.isError, true);
+  assert.match(failed.text, /Google discarded the edit this call was working in/);
+  assert.match(failed.text, /Nothing was changed/);
+  assert.equal(always.calls('POST', /\/edits$/).length, 3);
+  assert.deepEqual(always.openEdits(), []);
+  await second.close();
+});
+
+test('a change whose edit Google discards says nothing changed and is never repeated on its own', async () => {
+  const google = fakeGoogle(
+    {
+      [`PATCH ${P}/edits/edit-1/listings/en-US`]: () => {
+        google.discardEdits(PKG);
+        return googleError(400, 'This Edit has been deleted.');
+      },
+    },
+    apps(),
+  );
+  const { call, close } = await connect({ fetchImpl: google.fetch });
+  const before = JSON.stringify(google.state());
+  const res = await call('play_update_listing', { language: 'en-US', short_description: 'Better tagline' });
+  assert.equal(res.isError, true);
+  assert.match(res.text, /Google discarded the edit .* Nothing was changed: run the tool again/);
+  assert.equal(google.calls('POST', /\/edits$/).length, 1, 'writes are not repeated');
+  assert.equal(google.calls('POST', /:commit$/).length, 0);
+  assert.equal(JSON.stringify(google.state()), before);
+  await close();
+});
+
+// =============================================================================
 // Listings
 // =============================================================================
 
@@ -570,13 +642,30 @@ test('catalog updates need regions_version and refuse an update_mask that would 
 
 test('one-time products: price conversion, the lower-case patch path, and offers in batch requests', async () => {
   const google = fakeGoogle({
-    [`POST ${P}/pricing:convertRegionPrices`]: req => json({ convertedRegionPrices: {}, regionVersion: { version: '2022/02' }, echo: req.json }),
+    [`POST ${P}/pricing:convertRegionPrices`]: req =>
+      json({
+        convertedRegionPrices: {
+          SG: { regionCode: 'SG', price: { currencyCode: 'SGD', units: '1', nanos: 490000000 }, taxAmount: { currencyCode: 'SGD', nanos: 134100000 } },
+          MY: { regionCode: 'MY', price: { currencyCode: 'MYR', units: '5', nanos: 490000000 }, taxAmount: { currencyCode: 'MYR', nanos: 439200000 } },
+        },
+        convertedOtherRegionsPrice: { usdPrice: { currencyCode: 'USD', units: '1', nanos: 190000000 } },
+        regionVersion: { version: '2022/02' },
+        echo: req.json,
+      }),
     [`PATCH ${P}/onetimeproducts/coins_100`]: req => json(req.json),
     [`POST ${P}/oneTimeProducts/coins_100/purchaseOptions/buy/offers:batchUpdate`]: req => json({ oneTimeProductOffers: [req.json.requests[0].oneTimeProductOffer] }),
   });
   const { call, close } = await connect({ fetchImpl: google.fetch });
-  const converted = await call('play_convert_region_prices', { amount: '4.99', currency_code: 'myr' });
+  const converted = await call('play_convert_region_prices', { amount: '4.99', currency_code: 'myr', response_format: 'json' });
   assert.deepEqual(converted.json.echo.price, { currencyCode: 'MYR', units: '4', nanos: 990000000 });
+  assert.ok(converted.json.convertedRegionPrices.MY, 'JSON keeps Google\'s full answer');
+  // The default is a compact table (Google's full answer lists ~170 regions).
+  const summary = await call('play_convert_region_prices', { amount: '4.99', currency_code: 'MYR' });
+  assert.match(summary.text, /## MYR 4\.99 in local prices/);
+  assert.match(summary.text, /Regions version \*\*2022\/02\*\*/);
+  assert.match(summary.text, /\| MY \| MYR 5\.49 \| MYR 0\.439200 \|\n\| SG \| SGD 1\.49 \|/);
+  assert.match(summary.text, /Other regions.*USD 1\.19/);
+  assert.doesNotMatch(summary.text, /convertedRegionPrices/);
   const saved = await call('play_update_one_time_product', { product_id: 'coins_100', product: { listings: [] }, update_mask: 'listings', regions_version: '2022/02', allow_missing: true });
   assert.equal(saved.isError, false, saved.text);
   assert.equal(google.calls('PATCH', /onetimeproducts\/coins_100$/)[0].query.get('allowMissing'), 'true');
@@ -608,6 +697,58 @@ test('purchases: order look-ups repeat orderIds; refunds only revoke when asked'
   assert.equal(google.calls('POST', /:refund$/)[0].query.get('revoke'), null);
   await call('play_refund_order', { order_id: 'GPA.1111-2222-3333-44444', revoke: true });
   assert.equal(google.calls('POST', /:refund$/)[1].query.get('revoke'), 'true');
+  await close();
+});
+
+test('a 401 "insufficient permissions" from the purchases API is a Play Console permission, not a bad sign-in', async () => {
+  // Seen live: the voided purchases API answers 401 (not 403) when the account lacks "View financial data".
+  const google = fakeGoogle({
+    [`GET ${P}/purchases/voidedpurchases`]: () => googleError(401, 'The current user has insufficient permissions to perform the requested operation.'),
+  });
+  const { call, close } = await connect({ fetchImpl: google.fetch });
+  const res = await call('play_list_voided_purchases', {});
+  assert.equal(res.isError, true);
+  assert.match(res.text, /Google refused the request for service account/);
+  assert.match(res.text, /"View financial data"/);
+  assert.doesNotMatch(res.text, /did not accept the sign-in/);
+  await close();
+});
+
+test('play_list_generated_apks summarizes Google\'s answer instead of returning it whole', async () => {
+  const split = (variantId: number, splitId?: string, moduleName = 'base') => ({ downloadId: `dl-${variantId}-${splitId ?? 'main'}`, variantId, moduleName, ...(splitId ? { splitId } : {}) });
+  const google = fakeGoogle({
+    [`GET ${P}/generatedApks/8`]: () =>
+      json({
+        generatedApks: [
+          {
+            certificateSha256Hash: 'B6:5B:DB:94:AA:F1:56:AD:14:02:E2:77:F4:3C:BE:F5:52:D0:83:80:C0:CE:39:5F:AD:92:EB:05:08:B0:DF:40',
+            generatedSplitApks: [
+              split(1),
+              split(2),
+              split(2, 'config.xxhdpi'),
+              split(2, 'config.arm64_v8a'),
+              split(2, 'config.ms'),
+              split(3, 'config.ms'),
+              split(3, undefined, 'maps'),
+            ],
+            generatedUniversalApk: { downloadId: 'dl-universal' },
+            targetingInfo: { variant: [{ targeting: { sdkVersion: { value: [{ min: 24 }] } } }] },
+          },
+        ],
+      }),
+  });
+  const { call, close } = await connect({ fetchImpl: google.fetch });
+  const res = await call('play_list_generated_apks', { version_code: '8' });
+  assert.equal(res.isError, false, res.text);
+  assert.match(res.text, /### Signing key B6:5B:DB:94:AA:F1:56:AD…/);
+  assert.match(res.text, /\*\*Variants:\*\* 3/);
+  assert.match(res.text, /\*\*Split APKs:\*\* 7 \(base 6, maps 1\)/);
+  assert.match(res.text, /1 screen densities \(xxhdpi\); 1 ABIs \(arm64_v8a\); 1 languages \(ms\)/);
+  assert.match(res.text, /\*\*Universal APK:\*\* yes/);
+  assert.doesNotMatch(res.text, /dl-|sdkVersion/);
+  const asJson = await call('play_list_generated_apks', { version_code: '8', response_format: 'json' });
+  assert.equal(asJson.json.signing_keys[0].split_apks, 7);
+  assert.doesNotMatch(asJson.text, /dl-/);
   await close();
 });
 

@@ -108,6 +108,7 @@ curl -X POST https://your-host/googleplayconsole/mcp \
 - **Reviews:** Google only returns reviews from about the last 7 days, with text, for production. Replies are public, at most 350 characters, and replace any earlier reply.
 - **Vitals** are per day in Pacific time and lag a day or two; without an end date, queries end on the newest day with data. Crash-report searches use UTC (Google's own default window is only 24 hours; this server uses 7 days).
 - **Catalog changes** (subscriptions, one-time products) are live immediately and need a `regions_version` (`play_convert_region_prices` returns it).
+- **One edit at a time.** Google keeps one open edit per account and app, and opening a new one deletes the old one. Tools that work through an edit (tracks, releases, testers, listings, bundles) therefore run one at a time per app on this server, and a read starts again if Play Console or another program discards its edit. Give CI uploads (EAS Submit, fastlane, Gradle Play Publisher) their own service account, so they and this server never discard each other's edits.
 - **Orders can't be listed:** look them up by order ID or purchase token.
 
 ## Authentication modes

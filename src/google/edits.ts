@@ -13,11 +13,51 @@
  *     not have gone out, and the person must check before trying again;
  *   - by default a commit fails instead of cancelling changes that are already in
  *     review (Google's own default, CANCEL_IN_REVIEW_AND_SUBMIT, silently cancels
- *     that review and resubmits everything).
+ *     that review and resubmits everything);
+ *   - edits of one app run one at a time in this process. Google keeps ONE open
+ *     edit per account and app (opening an edit deletes the account's previous
+ *     one), and AI clients often call several tools at once. A read whose edit is
+ *     discarded anyway (Play Console, or CI using the same account) is retried.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { appPath, seg, type PlayClient } from './client.js';
-import { PlayError } from './errors.js';
+import { isEditGone, PlayError } from './errors.js';
+
+/**
+ * Edits waiting or running, per package name. Only package names are kept (no
+ * credentials or accounts), and only while edits for that app are in flight.
+ */
+const editQueues = new Map<string, Promise<void>>();
+
+/** The app whose edit the current call is running in, to catch an edit opened inside another. */
+const runningEdit = new AsyncLocalStorage<string>();
+
+/** Run `fn` once every edit already queued for this app has finished. */
+async function oneAtATime<T>(packageName: string, fn: () => Promise<T>): Promise<T> {
+  if (runningEdit.getStore() === packageName) {
+    // A second edit of the same app would delete the first (one open edit per account and app), and waiting for
+    // the first to finish here would never end.
+    throw new Error(`Programming error: an edit of ${packageName} was opened inside another one. Use one edit per tool call.`);
+  }
+  const ahead = editQueues.get(packageName) ?? Promise.resolve();
+  let finish!: () => void;
+  const mine = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  const tail = ahead.then(() => mine);
+  editQueues.set(packageName, tail);
+  try {
+    await ahead;
+    return await runningEdit.run(packageName, fn);
+  } finally {
+    finish();
+    if (editQueues.get(packageName) === tail) editQueues.delete(packageName);
+  }
+}
+
+/** Attempts in all for a read whose edit Google discards midway (reads change nothing, so repeating is safe). */
+const READ_EDIT_ATTEMPTS = 3;
 
 export type ChangesInReviewBehavior = 'ERROR_IF_IN_REVIEW' | 'CANCEL_IN_REVIEW_AND_SUBMIT';
 
@@ -56,21 +96,32 @@ async function deleteEdit(client: PlayClient, base: string): Promise<void> {
 
 /**
  * Open an edit only to read from it (tracks, listings, bundles... can only be
- * read through an edit). The edit is always deleted afterwards.
+ * read through an edit). The edit is always deleted afterwards. If Google
+ * discards the edit midway (a Play Console change, or another program using the
+ * same account), the read starts again in a fresh edit.
  */
 export async function withReadEdit<T>(client: PlayClient, packageName: string, fn: (base: string) => Promise<T>): Promise<T> {
-  const { base } = await openEdit(client, packageName);
-  try {
-    return await fn(base);
-  } finally {
-    await deleteEdit(client, base);
-  }
+  return oneAtATime(packageName, async () => {
+    for (let attempt = 1; ; attempt++) {
+      const { base } = await openEdit(client, packageName);
+      try {
+        return await fn(base);
+      } catch (error) {
+        if (!isEditGone(error) || attempt >= READ_EDIT_ATTEMPTS) throw error;
+      } finally {
+        await deleteEdit(client, base);
+      }
+      await client.pause(attempt - 1);
+    }
+  });
 }
 
 /**
  * Open an edit, run `fn` in it (it receives the edit's path, e.g.
  * "/applications/com.example.app/edits/123"), then validate-and-discard (dry
  * run) or commit. Any edit that is not committed is deleted in `finally`.
+ * Never repeated on its own: if Google discards the edit midway, the error
+ * says nothing was changed and the caller decides whether to run it again.
  */
 export async function withEdit<T>(
   client: PlayClient,
@@ -78,27 +129,29 @@ export async function withEdit<T>(
   fn: (base: string) => Promise<T>,
   opts: CommitOptions,
 ): Promise<EditOutcome<T>> {
-  const { editId, base } = await openEdit(client, packageName);
-  let committed = false;
-  try {
-    const result = await fn(base);
-    if (opts.dryRun) {
-      await client.request('publisher', 'POST', `${base}:validate`);
-      return {
-        result,
-        editId,
-        dryRun: true,
-        committed: false,
-        changesNotSentForReview: false,
-        notes: ['Dry run: Google validated the change and the edit was discarded. Nothing changed in Play Console.'],
-      };
+  return oneAtATime(packageName, async () => {
+    const { editId, base } = await openEdit(client, packageName);
+    let committed = false;
+    try {
+      const result = await fn(base);
+      if (opts.dryRun) {
+        await client.request('publisher', 'POST', `${base}:validate`);
+        return {
+          result,
+          editId,
+          dryRun: true,
+          committed: false,
+          changesNotSentForReview: false,
+          notes: ['Dry run: Google validated the change and the edit was discarded. Nothing changed in Play Console.'],
+        };
+      }
+      const commit = await commitEdit(client, base, opts);
+      committed = true;
+      return { result, editId, dryRun: false, committed: true, ...commit };
+    } finally {
+      if (!committed) await deleteEdit(client, base);
     }
-    const commit = await commitEdit(client, base, opts);
-    committed = true;
-    return { result, editId, dryRun: false, committed: true, ...commit };
-  } finally {
-    if (!committed) await deleteEdit(client, base);
-  }
+  });
 }
 
 /** A failure after which nobody can tell whether Google applied the commit. */

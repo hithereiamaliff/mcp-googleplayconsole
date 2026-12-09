@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1 (2026-12-10)
+
+Fixes from the first live run against Google Play.
+
+- Tools called together on the same app no longer delete each other's edits ("This Edit has been deleted"). Google keeps one open edit per account and app, so edits of one app now run one at a time. A read whose edit is discarded anyway (a Play Console change, or CI using the same account) starts again in a fresh edit, up to three times. A change whose edit is discarded says nothing was changed and is not repeated.
+- A 401 "insufficient permissions" from the orders and purchases APIs now names the missing Play Console permission instead of blaming the sign-in.
+- `play_list_generated_apks` summarizes Google's answer per signing key (variants, split APKs per module, config splits, universal APK) instead of returning it whole (220,000 characters for one app).
+- `play_convert_region_prices` shows a compact table by default; `response_format: "json"` still returns Google's full answer.
+
 ## 1.0.0 (2026-12-09)
 
 First release.

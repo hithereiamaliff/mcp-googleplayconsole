@@ -96,6 +96,25 @@ const PERMISSION_HINT =
   '"Manage orders and subscriptions" (orders and purchases), or "Admin" (users and permissions). New permissions can take a ' +
   'few minutes to apply (occasionally up to a day for a new service account).';
 
+/**
+ * Google's answer when an edit no longer exists, e.g. "This Edit has been deleted." (HTTP 400). Google keeps ONE open
+ * edit per account and app: opening another edit deletes the account's older one, and a commit or a Play Console
+ * change discards every other open edit of the app. Only lifecycle words count, so a validation error that merely
+ * mentions "this edit" is not mistaken for one.
+ */
+const EDIT_GONE = /\bedit\b[^.]*\b(?:deleted|expired|no longer (?:valid|active|exists)|superseded|not found)\b/i;
+
+/** True for a PlayError saying the edit a call was working in was discarded (nothing in it was saved). */
+export function isEditGone(error: unknown): boolean {
+  return (
+    error instanceof PlayError &&
+    error.status !== undefined &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    EDIT_GONE.test(error.googleMessage ?? error.message)
+  );
+}
+
 /** Turn an HTTP error from a Play API into a PlayError with a fix-it message. */
 export function apiError(status: number, body: GoogleErrorBody | undefined, ctx: ApiErrorContext): PlayError {
   const message = googleMessage(body, `HTTP ${status}`);
@@ -120,11 +139,27 @@ export function apiError(status: number, body: GoogleErrorBody | undefined, ctx:
     );
   }
 
+  // The edit was discarded before it was committed. A discarded edit can't be committed, so nothing in it was saved.
+  if (status >= 400 && status < 500 && EDIT_GONE.test(message)) {
+    return make(
+      'conflict',
+      `Google discarded the edit this call was working in (${message}). Google keeps only one open edit per account and ` +
+        'app, so another program using the same account (CI, another tool) opened its own edit for this app, or someone ' +
+        'changed the app in Play Console. Nothing was changed: run the tool again. If this keeps happening, give CI its ' +
+        'own service account.',
+    );
+  }
+
   if (status === 400) {
     return make('invalid_request', `Google rejected the request: ${message}`);
   }
 
   if (status === 401) {
+    // The orders and purchases APIs answer 401 (not 403) when the account lacks a Play Console permission
+    // ("The current user has insufficient permissions..."): the sign-in itself worked.
+    if (lower.includes('insufficient permission')) {
+      return make('permission', `Google refused the request for ${ctx.account} (${message}). ${PERMISSION_HINT}`);
+    }
     return make('auth', `Google did not accept the sign-in for ${ctx.account} (${message}). ${ctx.credentialHint}`);
   }
 

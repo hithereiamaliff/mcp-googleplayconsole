@@ -164,7 +164,10 @@ export const APPS = [
  *
  * Edits: POST .../edits opens an edit holding a copy of the app; changes go to
  * the copy; :commit replaces the app with it (unless options.commit answers);
- * DELETE removes an open edit. `state(pkg)` is the committed setup.
+ * DELETE removes an open edit. `state(pkg)` is the committed setup. Like
+ * Google, it keeps one open edit per app for its single account: opening an
+ * edit deletes the app's other open edit, a commit discards every other edit of
+ * the app, and using a deleted edit answers 400 "This Edit has been deleted."
  */
 export function fakeGoogle(
   routes: Record<string, Responder> = {},
@@ -174,6 +177,10 @@ export function fakeGoogle(
   const committed = new Map<string, FakeApp>(Object.entries(clone(options.apps ?? {})));
   const edits = new Map<string, { pkg: string; app: FakeApp }>();
   let nextEdit = 1;
+  /** Drop every open edit of an app (what Google does on a new edit, a commit or a Play Console change). */
+  const discardEdits = (pkg: string) => {
+    for (const [id, edit] of edits) if (edit.pkg === pkg) edits.delete(id);
+  };
 
   const all: Record<string, Responder> = {
     'GET /v1beta1/apps:search': () => json({ apps: APPS }),
@@ -188,18 +195,19 @@ export function fakeGoogle(
       if (req.method !== 'POST') return undefined;
       const app = committed.get(pkg);
       if (!app) return googleError(404, `Package not found: ${pkg}.`);
+      discardEdits(pkg); // one open edit per account and app
       const id = `edit-${nextEdit++}`;
       edits.set(id, { pkg, app: clone(app) });
       return json({ id, expiryTimeSeconds: '1999999999' });
     }
     const edit = edits.get(editId);
-    if (!edit) return googleError(404, `This Edit has been deleted: ${editId}`);
+    if (!edit) return googleError(400, 'This Edit has been deleted.');
     const app = edit.app;
     if (action === ':validate') return json({ id: editId });
     if (action === ':commit') {
       if (options.commit) return undefined; // the test's commit responder answers instead
       committed.set(edit.pkg, edit.app);
-      edits.delete(editId);
+      discardEdits(edit.pkg); // a commit invalidates every other edit of the app
       return json({ id: editId });
     }
     if (!rest && req.method === 'DELETE') {
@@ -319,7 +327,17 @@ export function fakeGoogle(
   const tokenCalls = () => requests.filter(r => r.url === TOKEN_URL);
   /** Calls whose method and path match, e.g. calls('POST', /:commit$/). */
   const calls = (method: string, path: RegExp) => apiCalls().filter(r => r.method === method && path.test(r.path));
-  return { fetch: fn, requests, apiCalls, tokenCalls, calls, state: (pkg = PKG) => committed.get(pkg), openEdits: () => [...edits.keys()] };
+  return {
+    fetch: fn,
+    requests,
+    apiCalls,
+    tokenCalls,
+    calls,
+    state: (pkg = PKG) => committed.get(pkg),
+    openEdits: () => [...edits.keys()],
+    /** Simulate a Play Console change (or another account's commit): every open edit of the app is discarded. */
+    discardEdits,
+  };
 }
 
 /** Connect an MCP client to a fresh server over an in-memory transport (service account, default app, writes on). */

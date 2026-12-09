@@ -246,6 +246,11 @@ export class PlayClient {
       : new PlayError('network', `Could not reach ${host}.${unsure || ' Try again in a moment.'}`);
   }
 
+  /** Wait before repeating a read at a higher level (same backoff as request retries; 0 in tests). */
+  async pause(attempt: number): Promise<void> {
+    await sleep(this.backoff(attempt));
+  }
+
   /** Exponential backoff: 500 ms, 1 s, 2 s... (0 in tests). */
   private backoff(attempt: number): number {
     return this.retryDelayMs * 2 ** attempt;

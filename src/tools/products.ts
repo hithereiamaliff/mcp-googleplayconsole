@@ -213,24 +213,59 @@ export const convertRegionPrices = defineTool({
   group: 'products',
   description:
     'Convert one price (before tax) into local prices for every region Google Play sells in, using today\'s exchange rates ' +
-    'and local pricing patterns (e.g. .99 endings). Calculates only; nothing is saved. Returns the prices per region and ' +
-    'the regions version that every catalog write needs (regionVersion.version), as Google\'s JSON.',
+    'and local pricing patterns (e.g. .99 endings). Calculates only; nothing is saved. Shows the price and tax per region ' +
+    'and the regions version that every catalog write needs. Use response_format "json" for Google\'s full answer, to copy ' +
+    'prices into a product.',
   inputSchema: {
     amount: z.string().trim().regex(/^\d{1,12}(\.\d{1,9})?$/, 'A plain decimal such as "4.99"').describe('Price before tax, e.g. "4.99"'),
     currency_code: z.string().trim().regex(/^[A-Za-z]{3}$/, 'A three-letter currency code').describe('ISO 4217 currency of amount, e.g. "USD" or "MYR"'),
     product_tax_category_code: z.string().trim().min(1).max(100).optional().describe('The product\'s tax category code, if it has one, so the right tax rules apply'),
     package_name: packageNameSchema(),
+    response_format: responseFormatSchema(),
   },
   annotations: READ_ONLY,
   async handler(args, ctx) {
     const pkg = resolvePackage(ctx, args.package_name);
-    const data = await ctx.getClient().request<Json>('publisher', 'POST', `${appPath(pkg)}/pricing:convertRegionPrices`, {
+    const price = toMoney(args.amount, args.currency_code);
+    const data = await ctx.getClient().request<ConvertedPrices>('publisher', 'POST', `${appPath(pkg)}/pricing:convertRegionPrices`, {
       readOnly: true,
-      body: { price: toMoney(args.amount, args.currency_code), ...(args.product_tax_category_code ? { productTaxCategoryCode: args.product_tax_category_code } : {}) },
+      body: { price, ...(args.product_tax_category_code ? { productTaxCategoryCode: args.product_tax_category_code } : {}) },
     });
-    return jsonResult({ package_name: pkg, ...(data ?? {}) });
+    return formatResult(
+      args.response_format,
+      () => {
+        const regions = Object.values(data?.convertedRegionPrices ?? {}).sort((a, b) => (a.regionCode ?? '').localeCompare(b.regionCode ?? ''));
+        const other = data?.convertedOtherRegionsPrice;
+        const lines = [
+          `## ${formatMoney(price)} in local prices (\`${pkg}\`)`,
+          '',
+          `_Regions version **${data?.regionVersion?.version ?? 'unknown'}**: pass it as regions_version when saving prices. ` +
+            'Prices are before tax, rounded to each region\'s pricing patterns. Nothing was saved._',
+          '',
+        ];
+        lines.push(
+          regions.length
+            ? table(['Region', 'Price', 'Tax'], regions.map(r => [r.regionCode ?? '', formatMoney(r.price), formatMoney(r.taxAmount)]))
+            : 'Google returned no regional prices.',
+        );
+        if (other?.usdPrice || other?.eurPrice) {
+          lines.push('', `**Other regions** (new ones Google may add): ${[formatMoney(other.usdPrice), formatMoney(other.eurPrice)].filter(Boolean).join(' / ')}`);
+        }
+        return lines.join('\n');
+      },
+      () => ({ package_name: pkg, ...(data ?? {}) }),
+    );
   },
 });
+
+type Money = { currencyCode?: string; units?: string; nanos?: number };
+
+/** Google's answer to pricing:convertRegionPrices. */
+interface ConvertedPrices {
+  convertedRegionPrices?: Record<string, { regionCode?: string; price?: Money; taxAmount?: Money }>;
+  convertedOtherRegionsPrice?: { usdPrice?: Money; eurPrice?: Money };
+  regionVersion?: { version?: string };
+}
 
 // =============================================================================
 // Write tools (live immediately: no edits, no dry run)

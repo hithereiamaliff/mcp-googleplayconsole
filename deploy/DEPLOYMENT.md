@@ -26,7 +26,7 @@ The server uses two Google APIs, and both must be switched on in the Google Clou
 
 A service account is a robot Google account. Nothing expires, and you choose exactly which apps and permissions it gets.
 
-1. **IAM & Admin → Service accounts → Create service account.** Any name (e.g. `play-publisher`). It needs **no** Cloud roles: Play permissions are granted in Play Console, not in Cloud IAM. Skip the optional steps.
+1. **IAM & Admin → Service accounts → Create service account.** Any name (e.g. `play-publisher`). It needs **no** Cloud roles: Play permissions are granted in Play Console, not in Cloud IAM. Skip the optional steps. Don't reuse the account your CI uploads builds with (EAS Submit, fastlane, Gradle Play Publisher): Google keeps one open edit per account and app, so a shared account lets CI and this server discard each other's edits.
 2. Open the new account → **Keys → Add key → Create new key → JSON**. A `.json` file downloads. Keep it safe: it is a password with whatever Play permissions you give it.
 3. Copy the account's email from the file (`client_email`, ending in `.iam.gserviceaccount.com`).
 4. In **[Play Console](https://play.google.com/console)** → **Users and permissions → Invite new users**, paste that email and give it the permissions you need, on the apps you choose (or account-wide):
@@ -273,7 +273,8 @@ BASE=https://your-domain/googleplayconsole
 | Message | Cause and fix |
 |---|---|
 | "The Google Play Android Developer API is not enabled…" / "…Reporting API is not enabled…" | Enable that API in the Cloud project the key belongs to, wait a few minutes. |
-| "Google refused the request … (The caller does not have permission)" | The service account isn't invited in Play Console, lacks the permission for this action or app, or the invitation hasn't applied yet. See the permission table above. |
+| "Google refused the request … (The caller does not have permission)" or "(…insufficient permissions…)" | The service account isn't invited in Play Console, lacks the permission for this action or app, or the invitation hasn't applied yet. See the permission table above. Orders, purchases and voided purchases need "View financial data"; the user tools need account-level Admin. |
+| "Google discarded the edit this call was working in" | Someone changed the app in Play Console, or another program using the same account (CI, another server) opened an edit for this app at the same time. Nothing was changed: run the tool again (reads already try three times). If it keeps happening, give CI its own service account. |
 | "Google Play has no app with this package name…" | Wrong package name, no access to the app, or a brand-new app with no release created in Play Console yet. `play_list_apps` lists what the account can see. |
 | "Production guard: dry run only" | Not an error: production changes need `confirm_production: true` after the person confirms the preview. |
 | "Nothing was changed: this app already has changes in review" | A submission is in review. Wait (`play_list_releases`), commit with `changes_not_sent_for_review: true`, or pass `changes_in_review_behavior: "CANCEL_IN_REVIEW_AND_SUBMIT"` to cancel and resubmit. |

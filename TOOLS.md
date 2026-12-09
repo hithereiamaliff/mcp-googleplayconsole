@@ -355,7 +355,7 @@ List the APKs uploaded directly for an app (older apps; most apps upload bundles
 
 **List APKs generated from a bundle**
 
-List the APKs Google Play generated from an uploaded bundle (split, standalone and universal APKs, grouped by signing key) for one version code, as Google's JSON. Metadata only: this server does not download binaries.
+Summarize the APKs Google Play generated from an uploaded bundle for one version code, per signing key: variants, split APKs per module, config splits (screen densities, ABIs, languages), standalone APKs, whether a universal APK exists, and asset pack slices. Metadata only: device targeting details and download IDs are left out, and this server does not download binaries.
 
 - **Behaviour:** Read-only.
 
@@ -363,6 +363,7 @@ List the APKs Google Play generated from an uploaded bundle (split, standalone a
 |---|---|---|---|
 | `version_code` | string | Yes | Version code of the uploaded bundle, e.g. "415" (play_list_bundles lists them) |
 | `package_name` | string | No | App package name, e.g. 'com.example.app'. Defaults to the connection's default app; play_list_apps lists the apps. |
+| `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
 
 ### `play_get_expansion_file`
 
@@ -1057,7 +1058,7 @@ List offers on one-time products: discounts, pre-orders and game rewards, with t
 
 **Convert a price into local prices**
 
-Convert one price (before tax) into local prices for every region Google Play sells in, using today's exchange rates and local pricing patterns (e.g. .99 endings). Calculates only; nothing is saved. Returns the prices per region and the regions version that every catalog write needs (regionVersion.version), as Google's JSON.
+Convert one price (before tax) into local prices for every region Google Play sells in, using today's exchange rates and local pricing patterns (e.g. .99 endings). Calculates only; nothing is saved. Shows the price and tax per region and the regions version that every catalog write needs. Use response_format "json" for Google's full answer, to copy prices into a product.
 
 - **Behaviour:** Read-only.
 
@@ -1067,6 +1068,7 @@ Convert one price (before tax) into local prices for every region Google Play se
 | `currency_code` | string | Yes | ISO 4217 currency of amount, e.g. "USD" or "MYR" |
 | `product_tax_category_code` | string | No | The product's tax category code, if it has one, so the right tax rules apply |
 | `package_name` | string | No | App package name, e.g. 'com.example.app'. Defaults to the connection's default app; play_list_apps lists the apps. |
+| `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
 
 ### `play_update_one_time_product`
 
