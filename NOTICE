@@ -1,0 +1,74 @@
+Google Play Console MCP Server
+Copyright (c) 2026 Aliff (hithereiamaliff)
+
+This project includes code adapted from the following MIT-licensed projects.
+The full MIT license text is in the LICENSE file.
+
+--------------------------------------------------------------------------------
+OrellBuehler/play-console-mcp  (https://github.com/OrellBuehler/play-console-mcp)
+Copyright (c) 2026 Orell Bühler
+MIT License
+
+Adapted from tag v0.6.1, commit 099662e07c44f9c5a2b141cd1c1d7dba7cc85afa
+(2026-12-03), the last TypeScript version (later versions are a Rust rewrite):
+
+  src/tools/releases.ts       <- src/tools/releases.ts (tracks, releases, rollouts,
+                                 release notes, review state, country availability,
+                                 testers, custom tracks)
+  src/tools/artifacts.ts      <- src/tools/artifacts.ts (bundles, APKs, generated
+                                 APKs, expansion files, device tier configs)
+  src/tools/listings.ts       <- src/tools/listings.ts (listings, app details,
+                                 listing images)
+  src/tools/reviews.ts        <- src/tools/reviews.ts
+  src/tools/vitals.ts         <- src/tools/vitals.ts (metric sets, dimensions,
+                                 anomalies, freshness, error issue/report search)
+  src/tools/apps.ts           <- src/tools/apps.ts (apps:search, release filter options)
+  src/tools/subscriptions.ts  <- src/tools/subscriptions.ts
+  src/tools/products.ts       <- src/tools/products.ts (one-time products, offers,
+                                 regional price conversion)
+  src/tools/purchases.ts      <- src/tools/purchases.ts (orders, purchases, refunds,
+                                 voided purchases, subscription changes)
+  src/tools/users.ts          <- src/tools/users.ts (users and grants)
+  src/tools/recovery.ts       <- src/tools/recovery.ts (app recovery actions)
+  src/tools/datasafety.ts     <- src/tools/datasafety.ts
+  src/google/edits.ts         <- src/play/edits.ts (changesInReviewBehavior on commit)
+
+Changes: ported to this server's tool definitions, fetch client and output
+formats; staged rollouts take a percentage; uploads and local file paths
+removed (bundles, images and the Data safety CSV are never read from disk);
+release writes keep the releases that must stay instead of replacing the track;
+vitals end dates are inclusive and default to the newest data; error searches
+default to 7 days; one tool (play_query_vitals) replaces the ten per-metric
+query tools; update_mask is checked against the request body.
+
+--------------------------------------------------------------------------------
+ilativity/play-console-mcp  (https://github.com/ilativity/play-console-mcp)
+Copyright (c) 2026 ilativity
+MIT License
+
+Adapted from commit 820280331236581fda47936a82f104c5052974d8 (2026-10-22):
+
+  src/google/safety.ts        <- src/safety.ts (production dry-run guard, required
+                                 rollout percentage) and src/tools/releases.ts
+                                 (mergeRelease: keep the completed release during a
+                                 staged rollout)
+  src/google/edits.ts         <- src/google/edits.ts (one edit per call, delete in
+                                 finally, unknown-outcome commits, committing held
+                                 back when Google refuses to send for review)
+  src/google/client.ts        <- src/google/client.ts (host allowlist, path segment
+                                 checks, retries only for idempotent requests)
+  src/tools/releases.ts       <- src/tools/releases.ts (promote/resume/update rollout
+                                 logic, release summaries) and src/tools/testers.ts
+                                 (add/remove/replace with a diff)
+  src/tools/reviews.ts        <- src/tools/reviews.ts (filters, simplified reviews,
+                                 reply dry run)
+  src/tools/vitals.ts         <- src/tools/vitals.ts (vitals summary against Google's
+                                 thresholds, per-version comparison, freshness-based
+                                 windows)
+  src/tools/apps.ts           <- src/tools/apps.ts (app overview)
+
+Changes: restyled and commented, adapted to this server's fetch client, tool
+definitions and output formats; rollout fractions are checked after rounding;
+server errors on commit are also treated as unknown outcomes; commits default to
+failing when changes are in review.
+--------------------------------------------------------------------------------

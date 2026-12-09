@@ -1,0 +1,69 @@
+# Google Play Console MCP Server - Docker Compose (VPS)
+#
+# - Bound to 127.0.0.1 only: the container is reachable through nginx, never
+#   directly from the internet (Docker-published ports otherwise bypass ufw).
+# - Joins the shared external "mcp-network" so it can reach mcp-key-service
+#   by container name (created by the mcp-key-service deploy, or by the
+#   deploy workflow in this repo if missing).
+
+services:
+  mcp-googleplayconsole:
+    build: .
+    container_name: mcp-googleplayconsole
+    restart: unless-stopped
+    ports:
+      # Host port comes from MCP_HOST_PORT in .env (default 8105); check it is
+      # free on the host first: ss -tlnp | grep ':8105'
+      - "127.0.0.1:${MCP_HOST_PORT:-8105}:8080"
+    environment:
+      - PORT=8080
+      - HOST=0.0.0.0
+      - NODE_ENV=production
+      - ANALYTICS_DIR=/app/data
+      - PUBLIC_BASE_PATH=${PUBLIC_BASE_PATH:-/googleplayconsole}
+      # Hosted mode (mcp-key-service). On the VPS:
+      #   KEY_SERVICE_URL=http://mcp-key-service:8090/internal/resolve
+      - KEY_SERVICE_URL=${KEY_SERVICE_URL:-}
+      - KEY_SERVICE_TOKEN=${KEY_SERVICE_TOKEN:-}
+      - KEY_SERVICE_SERVER_ID=${KEY_SERVICE_SERVER_ID:-google-play-console}
+      - KEY_PORTAL_URL=${KEY_PORTAL_URL:-https://mcpkeys.techmavie.digital}
+      # Self-hosted mode + analytics access
+      - MCP_API_KEY=${MCP_API_KEY:-}
+      # Optional single-tenant fallback credentials for self-hosted requests
+      - PLAY_SERVICE_ACCOUNT_JSON=${PLAY_SERVICE_ACCOUNT_JSON:-}
+      - PLAY_OAUTH_CLIENT_ID=${PLAY_OAUTH_CLIENT_ID:-}
+      - PLAY_OAUTH_CLIENT_SECRET=${PLAY_OAUTH_CLIENT_SECRET:-}
+      - PLAY_OAUTH_REFRESH_TOKEN=${PLAY_OAUTH_REFRESH_TOKEN:-}
+      - PLAY_DEFAULT_PACKAGE=${PLAY_DEFAULT_PACKAGE:-}
+      - PLAY_DEVELOPER_ID=${PLAY_DEVELOPER_ID:-}
+      - PLAY_ALLOW_WRITES=${PLAY_ALLOW_WRITES:-false}
+      # Optional
+      - PLAY_TIMEOUT_MS=${PLAY_TIMEOUT_MS:-60000}
+      - PLAY_MAX_RESPONSE_MB=${PLAY_MAX_RESPONSE_MB:-20}
+      - MCP_BODY_LIMIT=${MCP_BODY_LIMIT:-1mb}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - MCP_PROTOCOL_VERSION=${MCP_PROTOCOL_VERSION:-2025-11-25}
+      - MCP_TRACE_HTTP=${MCP_TRACE_HTTP:-false}
+      - ENABLE_MCP_DIAGNOSTICS=${ENABLE_MCP_DIAGNOSTICS:-false}
+    volumes:
+      - analytics-data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - mcp-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  mcp-network:
+    external: true
+
+volumes:
+  analytics-data:
