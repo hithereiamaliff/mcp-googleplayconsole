@@ -9,5 +9,5 @@ First release.
 - Retries only for requests that are safe to repeat; every request is checked against a Google host allowlist.
 - Sign-in with a service account key or an OAuth refresh token, using `fetch` and `node:crypto` (no `googleapis` dependency); both Play APIs' scopes.
 - Write tools only when the connection allows writes. No file uploads or downloads: releases use version codes uploaded by CI or in Play Console.
-- Hosted via mcp-key-service (`google-play-console` connector, proposed in deploy/DEPLOYMENT.md), self-hosted with headers, or local over stdio.
+- Hosted via mcp-key-service (`google-play-console` connector), self-hosted with headers, or local over stdio.
 - Tools adapted from OrellBuehler/play-console-mcp v0.6.1 and release safety code from ilativity/play-console-mcp (both MIT).

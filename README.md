@@ -53,7 +53,7 @@ Releasing to millions of users is not something an assistant should do by accide
 ### Option 1: Hosted (recommended)
 
 1. Create a **service account key** and invite the service account in Play Console → Users and permissions. Step-by-step, including which permissions each tool needs: [deploy/DEPLOYMENT.md → Getting Google credentials](deploy/DEPLOYMENT.md#getting-google-credentials).
-2. Sign in at **https://mcpkeys.techmavie.digital** and create a **Google Play Console** connection with that key. Optionally set a default app and allow write tools.
+2. Sign in at **https://mcpkeys.techmavie.digital** and create a **Google Play Console** connection with that key. Optionally set a default app, your developer account ID (for the user tools) and allow write tools.
 3. Add the server to your MCP client:
 
    ```json
