@@ -15,6 +15,7 @@
  * Optional:
  *   PLAY_DEFAULT_PACKAGE             app used when a tool call leaves out package_name
  *   PLAY_DEVELOPER_ID                developer account ID for the user and permission tools
+ *   PLAY_REPORTS_BUCKET              bulk-reports bucket (gs://pubsite_prod_...) for the statistics tools
  *   PLAY_ALLOW_WRITES=true           enable the tools that change Play Console
  *
  * This mode runs on your own machine, so reading the key file from a path is
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
       credentials: fields,
       defaultPackage: nonEmpty(process.env.PLAY_DEFAULT_PACKAGE),
       defaultDeveloperId: nonEmpty(process.env.PLAY_DEVELOPER_ID),
+      reportsBucket: nonEmpty(process.env.PLAY_REPORTS_BUCKET),
       allowWrites,
     },
     transport: 'stdio',

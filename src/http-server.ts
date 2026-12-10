@@ -16,7 +16,9 @@
  *   - Per-request read-only mode: ?read_only=true (or the X-Play-Read-Only header).
  *   - The server only calls Google's fixed endpoints and never reads or writes
  *     local files on behalf of callers (no bundle, APK or image uploads, no
- *     binary downloads).
+ *     binary downloads). Play's bulk-report CSVs are read into memory only.
+ *   - Optional self-hosted headers: X-Play-Default-Package, X-Play-Developer-Id,
+ *     X-Play-Reports-Bucket, X-Play-Allow-Writes.
  *
  * Usage:
  *   npm run build && node dist/http-server.js
@@ -60,6 +62,7 @@ const SERVER_CREDENTIALS = {
 const HAS_SERVER_CREDENTIALS = Object.values(SERVER_CREDENTIALS).some(Boolean);
 const SERVER_DEFAULT_PACKAGE = nonEmpty(process.env.PLAY_DEFAULT_PACKAGE);
 const SERVER_DEVELOPER_ID = nonEmpty(process.env.PLAY_DEVELOPER_ID);
+const SERVER_REPORTS_BUCKET = nonEmpty(process.env.PLAY_REPORTS_BUCKET);
 const SERVER_ALLOW_WRITES = parseBoolean(process.env.PLAY_ALLOW_WRITES, false);
 // MCP requests are small JSON-RPC messages (a Data safety CSV is the largest argument).
 const BODY_LIMIT = process.env.MCP_BODY_LIMIT || '1mb';
@@ -232,6 +235,7 @@ async function resolveHosted(userKey: string): Promise<Credentials> {
       credentials: { serviceAccountJson: c.serviceAccountJson, clientId: c.clientId, clientSecret: c.clientSecret, refreshToken: c.refreshToken },
       defaultPackage: c.defaultPackage,
       defaultDeveloperId: c.developerId,
+      reportsBucket: c.reportsBucket,
       allowWrites: parseBoolean(c.allowWrites, false),
     },
     authMode: 'hosted (mcp-key-service)',
@@ -270,6 +274,7 @@ function resolveSelfHosted(req: Request): Credentials {
       credentials: callerSentCredentials ? fromHeaders : SERVER_CREDENTIALS,
       defaultPackage: nonEmpty(req.get('X-Play-Default-Package')) ?? SERVER_DEFAULT_PACKAGE,
       defaultDeveloperId: nonEmpty(req.get('X-Play-Developer-Id')) ?? SERVER_DEVELOPER_ID,
+      reportsBucket: nonEmpty(req.get('X-Play-Reports-Bucket')) ?? SERVER_REPORTS_BUCKET,
       // Callers decide for their own credentials; the server's credentials follow PLAY_ALLOW_WRITES.
       allowWrites: callerSentCredentials ? parseBoolean(req.get('X-Play-Allow-Writes'), false) : SERVER_ALLOW_WRITES,
     },
@@ -423,6 +428,7 @@ app.use(
       ...CREDENTIAL_HEADERS,
       'X-Play-Default-Package',
       'X-Play-Developer-Id',
+      'X-Play-Reports-Bucket',
       'X-Play-Allow-Writes',
       'X-Play-Read-Only',
     ],
@@ -454,7 +460,8 @@ app.get('/', (_req: Request, res: Response) => {
     version: SERVER_VERSION,
     description:
       'MCP server for the Google Play Console: releases and staged rollouts, tracks and testers, store listings, reviews, ' +
-      'Android vitals, subscriptions and one-time products, orders and purchases, users and permissions',
+      'Android vitals, install and store listing statistics, subscriptions and one-time products, orders and purchases, ' +
+      'users and permissions',
     transport: 'streamable-http',
     protocolVersion: MCP_PROTOCOL_VERSION,
     tools: ALL_TOOLS.length,
@@ -497,9 +504,9 @@ app.get('/.well-known/mcp/server-card.json', (_req: Request, res: Response) => {
     serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
     description:
       'Google Play Console: releases and staged rollouts (production changes are a dry run unless confirmed), tracks and ' +
-      'testers, store listings, reviews and replies, Android vitals and crash reports, subscriptions, one-time products, ' +
-      'orders and purchases, users and permissions, app recovery and Data safety. Write tools appear only for connections ' +
-      'that allow writes.',
+      'testers, store listings, reviews and replies, Android vitals and crash reports, install, store listing and rating ' +
+      'statistics from Play\'s bulk reports, subscriptions, one-time products, orders and purchases, users and permissions, ' +
+      'app recovery and Data safety. Write tools appear only for connections that allow writes.',
     transport: { type: 'streamable-http', endpoint: withPublicBasePath('/mcp') },
     authentication: { required: true },
     tools: ALL_TOOLS.map(tool => ({

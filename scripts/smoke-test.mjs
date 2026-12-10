@@ -13,6 +13,8 @@
  *   npm run smoke      (credentials from the environment or .env; see .env.sample)
  *   SMOKE_PACKAGE=com.example.app npm run smoke     test a specific app
  *   SMOKE_WRITE=1 npm run smoke
+ *
+ * With PLAY_REPORTS_BUCKET set, it also reads the bulk-report statistics.
  */
 
 import { readFileSync, existsSync } from 'node:fs';
@@ -28,6 +30,7 @@ const KEYS = [
   'PLAY_OAUTH_REFRESH_TOKEN',
   'PLAY_DEFAULT_PACKAGE',
   'PLAY_DEVELOPER_ID',
+  'PLAY_REPORTS_BUCKET',
   'SMOKE_PACKAGE',
   'SMOKE_WRITE',
 ];
@@ -53,7 +56,7 @@ if (!existsSync('dist/cli.js')) {
 const WRITE = ['1', 'true', 'yes'].includes(String(process.env.SMOKE_WRITE).toLowerCase());
 
 const env = { PATH: process.env.PATH ?? '', PLAY_ALLOW_WRITES: WRITE ? 'true' : 'false' };
-for (const key of KEYS.slice(0, 7)) if (process.env[key]) env[key] = process.env[key];
+for (const key of KEYS.filter(k => k.startsWith('PLAY_'))) if (process.env[key]) env[key] = process.env[key];
 
 const transport = new StdioClientTransport({ command: process.execPath, args: ['dist/cli.js'], env, stderr: 'inherit' });
 const client = new Client({ name: 'smoke-test', version: '1.0.0' });
@@ -104,6 +107,12 @@ await check('crash issues (7 days)', 'play_search_error_issues', { package_name:
 await check('subscriptions', 'play_list_subscriptions', { package_name: pkg }, /Subscriptions of/);
 await check('one-time products', 'play_list_one_time_products', { package_name: pkg }, /One-time products of/);
 await check('app overview', 'play_get_app_overview', { package_name: pkg }, /Overview of/);
+
+if (process.env.PLAY_REPORTS_BUCKET) {
+  await check('install statistics (bulk reports)', 'play_get_install_stats', { package_name: pkg }, /## Installs: /);
+  await check('store listing performance (bulk reports)', 'play_get_store_performance', { package_name: pkg }, /## Store listing performance: /);
+  await check('rating history (bulk reports)', 'play_get_rating_stats', { package_name: pkg }, /## Ratings: /);
+} else console.log('SKIP  statistics (set PLAY_REPORTS_BUCKET to read the bulk reports)');
 
 if (WRITE) {
   const listings = await json('play_list_listings', { package_name: pkg });

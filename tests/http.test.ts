@@ -85,6 +85,7 @@ before(async () => {
       PLAY_OAUTH_REFRESH_TOKEN: '',
       PLAY_DEFAULT_PACKAGE: '',
       PLAY_DEVELOPER_ID: '',
+      PLAY_REPORTS_BUCKET: '',
       PLAY_ALLOW_WRITES: '',
     },
     stdio: ['ignore', 'pipe', 'pipe'],

@@ -12,6 +12,7 @@ const CREDS = {
   play_service_account_json: '{"type":"service_account"}',
   play_default_package: 'com.example.app',
   play_developer_id: '1234567890123',
+  play_reports_bucket: 'gs://pubsite_prod_rev_01234567890123456789',
   play_allow_writes: 'yes',
 };
 
@@ -31,6 +32,7 @@ test('a valid key resolves to the Google credentials, sending bearer token and s
       refreshToken: undefined,
       defaultPackage: 'com.example.app',
       developerId: '1234567890123',
+      reportsBucket: 'gs://pubsite_prod_rev_01234567890123456789',
       allowWrites: 'yes',
     },
   });

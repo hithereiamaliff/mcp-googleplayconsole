@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 (2026-12-10)
+
+Statistics from Play's bulk reports. Neither Play API returns installs or store listing traffic, but Play writes them, with the rating history, as monthly CSV files to a Cloud Storage bucket of the developer account. Three read-only tools read those files (96 tools: 45 read, 51 write):
+
+- `play_get_install_stats`: installs, uninstalls, upgrades and active devices for a date range, for the whole app or by country, language, device, app version, Android version or carrier, with an optional row per day.
+- `play_get_store_performance`: store listing visitors, acquisitions and conversion by traffic source (Google Play search, explore, third-party referrals), country, search term or UTM source and campaign, e.g. to see whether tagged ad links brought installs.
+- `play_get_rating_stats`: the overall average rating and the days that brought new ratings, beyond the last week of reviews the API returns.
+
+They need the bucket (Play Console → Download reports → Statistics → Copy Cloud Storage URI), saved as the connection's reports bucket (`play_reports_bucket` in the key service, `PLAY_REPORTS_BUCKET`, `X-Play-Reports-Bucket`) or passed as `reports_bucket`; without one they try the bucket named after the developer account ID. The account needs the account-level permission "View app information and download bulk reports". `play_hello` shows the bucket and checks it.
+
+- Service accounts now also ask for the read-only Cloud Storage scope (`devstorage.read_only`). OAuth refresh tokens need it for the statistics tools; everything else works without it, and `play_hello` says when it is missing.
+- `storage.googleapis.com` joins the host allowlist. Only buckets named like Play's (`pubsite_prod_...`) are read, report file names are built by the server, and files are read into memory within the response-size limit, never to disk.
+- Search terms and UTM values are fenced as untrusted text.
+- Play Console's "Your performance on Play" figures (store listing impressions, first opens, monthly active devices, retention) are not in the bulk reports or any public API, so they are not included.
+
 ## 1.0.2 (2026-12-10)
 
 - `play_create_release` keeps the name, release notes and in-app update priority of the release it replaces (one with the same version codes, usually a draft prepared in Play Console), unless the call gives new ones, and says what it kept. Before, turning a draft into a rollout published it without its "What's new" text (found in the first live dry run).

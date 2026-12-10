@@ -66,7 +66,7 @@ export function googleMessage(body: GoogleErrorBody | undefined, fallback: strin
   return oneLine.length > 500 ? `${oneLine.slice(0, 500)}…` : oneLine;
 }
 
-export type ApiName = 'publisher' | 'reporting';
+export type ApiName = 'publisher' | 'reporting' | 'storage';
 
 export const API_LABELS: Record<ApiName, { name: string; library: string }> = {
   publisher: {
@@ -76,6 +76,10 @@ export const API_LABELS: Record<ApiName, { name: string; library: string }> = {
   reporting: {
     name: 'Google Play Developer Reporting API',
     library: 'https://console.cloud.google.com/apis/library/playdeveloperreporting.googleapis.com',
+  },
+  storage: {
+    name: 'Cloud Storage API',
+    library: 'https://console.cloud.google.com/apis/library/storage.googleapis.com',
   },
 };
 
@@ -95,6 +99,17 @@ const PERMISSION_HINT =
   'or "Release apps to production", "Manage store presence" (listings, subscriptions, products), "View financial data" and ' +
   '"Manage orders and subscriptions" (orders and purchases), or "Admin" (users and permissions). New permissions can take a ' +
   'few minutes to apply (occasionally up to a day for a new service account).';
+
+/** Where Play Console shows the bulk-reports bucket. */
+export const FIND_REPORTS_BUCKET =
+  'Copy the bucket from Play Console → Download reports → Statistics → "Copy Cloud Storage URI" (gs://pubsite_prod_...).';
+
+/** What Cloud Storage access to Play's bulk reports needs, for permission errors. */
+const BULK_REPORTS_HINT =
+  'Play only opens the bulk-reports bucket to accounts with the account-level permission "View app information and ' +
+  'download bulk reports (read-only)": Play Console → Users and permissions → (the account) → Account permissions. ' +
+  'Giving it on single apps is not enough, and a new permission can take a while (occasionally up to a day) to reach ' +
+  `Cloud Storage. Also check the bucket name. ${FIND_REPORTS_BUCKET}`;
 
 /**
  * Google's answer when an edit no longer exists, e.g. "This Edit has been deleted." (HTTP 400). Google keeps ONE open
@@ -154,6 +169,33 @@ export function apiError(status: number, body: GoogleErrorBody | undefined, ctx:
     return make('invalid_request', `Google rejected the request: ${message}`);
   }
 
+  // Cloud Storage (Play's bulk reports) has its own causes and fixes.
+  if (ctx.api === 'storage' && (status === 403 || status === 404)) {
+    if (status === 404) {
+      if (/bucket does not exist/i.test(message)) {
+        return make('not_found', `There is no Cloud Storage bucket with this name (${message}). ${FIND_REPORTS_BUCKET}`);
+      }
+      return make('not_found', `Not found in the reports bucket: ${message}`);
+    }
+    if (lowerReasons.some(r => r.includes('service_disabled') || r.includes('accessnotconfigured')) || lower.includes('has not been used in project')) {
+      return make(
+        'permission',
+        `Cloud Storage is not enabled in the Google Cloud project these credentials belong to (${message}). Enable the API ` +
+          'that message names, wait a few minutes, then try again.',
+      );
+    }
+    // Cloud Storage says "Provided scope(s) are not authorized"; Google's newer front end "insufficient authentication scopes".
+    if (/scope\(s\) are not authorized|insufficient authentication scopes/.test(lower) || lowerReasons.some(r => r.includes('access_token_scope_insufficient'))) {
+      return make(
+        'permission',
+        'This connection\'s Google token has no Cloud Storage access, which Play\'s bulk reports need. For an OAuth refresh ' +
+          'token, create a new one that also has https://www.googleapis.com/auth/devstorage.read_only. ' +
+          ctx.credentialHint,
+      );
+    }
+    return make('permission', `Google Cloud Storage refused ${ctx.account} (${message}). ${BULK_REPORTS_HINT}`);
+  }
+
   if (status === 401) {
     // The orders and purchases APIs answer 401 (not 403) when the account lacks a Play Console permission
     // ("The current user has insufficient permissions..."): the sign-in itself worked.
@@ -178,7 +220,8 @@ export function apiError(status: number, body: GoogleErrorBody | undefined, ctx:
       );
     }
     // An OAuth token without the right scope.
-    if (lower.includes('insufficient authentication scopes') || lowerReasons.some(r => r.includes('access_token_scope_insufficient'))) {
+    // Cloud Storage says "Provided scope(s) are not authorized"; Google's newer front end "insufficient authentication scopes".
+    if (/scope\(s\) are not authorized|insufficient authentication scopes/.test(lower) || lowerReasons.some(r => r.includes('access_token_scope_insufficient'))) {
       return make(
         'permission',
         `This connection's Google token has no access to the ${label.name}. For an OAuth refresh token, create a new one with ` +
