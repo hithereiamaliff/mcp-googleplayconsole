@@ -1,7 +1,7 @@
 /**
  * Test helpers: a test service account (real RSA key), a fake Google (token
- * endpoint + both Play APIs, with a working edits workflow) and an in-memory
- * MCP client.
+ * endpoint + both Play APIs, with a working edits workflow, + Cloud Storage for
+ * Play's bulk reports) and an in-memory MCP client.
  */
 
 import { createVerify, generateKeyPairSync } from 'node:crypto';
@@ -159,8 +159,9 @@ export const APPS = [
  * A fake Google. Extra routes are keyed "METHOD /decoded/path" (the full path,
  * e.g. "GET /v1beta1/apps/com.example.app/crashRateMetricSet") and win over the
  * built-in edits simulation. Unknown routes → Google-style 404. Any host other
- * than Google's token endpoint and the two Play APIs throws, so a test fails if
- * the server ever sends a request (or a token) somewhere else.
+ * than Google's token endpoint, the two Play APIs and Cloud Storage throws, so a
+ * test fails if the server ever sends a request (or a token) somewhere else.
+ * Cloud Storage routes come from fakeBucket().
  *
  * Edits: POST .../edits opens an edit holding a copy of the app; changes go to
  * the copy; :commit replaces the app with it (unless options.commit answers);
@@ -311,7 +312,7 @@ export function fakeGoogle(
     const req = record(input, init);
     requests.push(req);
     if (req.url === TOKEN_URL) return (options.token ?? defaultToken)(req);
-    if (req.host !== 'androidpublisher.googleapis.com' && req.host !== 'playdeveloperreporting.googleapis.com') {
+    if (!['androidpublisher.googleapis.com', 'playdeveloperreporting.googleapis.com', 'storage.googleapis.com'].includes(req.host)) {
       throw new Error(`Unexpected request to ${req.url}`);
     }
     const route = all[`${req.method} ${req.path}`];
@@ -391,3 +392,47 @@ export function stagedProduction(): FakeApp {
     details: { defaultLanguage: 'en-US', contactEmail: 'dev@example.com' },
   };
 }
+
+// =============================================================================
+// Fake Cloud Storage: a bulk-reports bucket
+// =============================================================================
+
+/** Report text as Play usually writes it: UTF-16 little endian with a byte order mark. */
+export function utf16(text: string): Buffer {
+  return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+}
+
+/**
+ * Routes for fakeGoogle that serve a Cloud Storage bucket: object listings
+ * (prefix, maxResults, paging) and downloads with alt=media. `files` maps
+ * object names to their bytes (a string is sent as UTF-8).
+ */
+export function fakeBucket(bucket: string, files: Record<string, string | Buffer>, options: { pageSize?: number } = {}): Record<string, Responder> {
+  const base = `/storage/v1/b/${bucket}/o`;
+  const routes: Record<string, Responder> = {
+    [`GET ${base}`]: req => {
+      const prefix = req.query.get('prefix') ?? '';
+      const pageSize = Math.min(Number(req.query.get('maxResults') ?? 1000), options.pageSize ?? 1000);
+      const names = Object.keys(files)
+        .filter(name => name.startsWith(prefix))
+        .sort();
+      const start = Number(req.query.get('pageToken') ?? 0);
+      const page = names.slice(start, start + pageSize);
+      return json({
+        kind: 'storage#objects',
+        ...(page.length ? { items: page.map(name => ({ name, size: String(Buffer.byteLength(files[name])), updated: '2026-11-30T12:00:00.000Z' })) } : {}),
+        ...(start + pageSize < names.length ? { nextPageToken: String(start + pageSize) } : {}),
+      });
+    },
+  };
+  for (const [name, content] of Object.entries(files)) {
+    routes[`GET ${base}/${name}`] = req =>
+      req.query.get('alt') === 'media'
+        ? new Response(typeof content === 'string' ? content : new Uint8Array(content), { status: 200, headers: { 'content-type': 'text/csv' } })
+        : json({ name, bucket });
+  }
+  return routes;
+}
+
+/** Cloud Storage's answer for a bucket that doesn't exist. */
+export const NO_SUCH_BUCKET: Responder = () => googleError(404, 'The specified bucket does not exist.', { errors: [{ reason: 'notFound', message: 'The specified bucket does not exist.' }] });

@@ -15,11 +15,14 @@
  *      for an access token. (A gcloud "authorized_user" JSON file holds the same
  *      three values, so it is accepted too.)
  *
- * Both APIs this server uses need their own scope: androidpublisher (publishing,
- * reviews, monetization, users) and playdeveloperreporting (vitals, crash
- * reports, the list of apps). Service accounts always ask for both; neither API
- * has a read-only scope, so read-only connections are enforced by which tools
- * are registered, not by the token.
+ * Both Play APIs need their own scope: androidpublisher (publishing, reviews,
+ * monetization, users) and playdeveloperreporting (vitals, crash reports, the
+ * list of apps). Play's bulk reports (installs, store listing performance,
+ * ratings) are files in Cloud Storage, read with devstorage.read_only.
+ * Service accounts always ask for all three. Neither Play API has a read-only
+ * scope, so read-only connections are enforced by which tools are registered,
+ * not by the token. The Cloud Storage scope can only read, and reports.ts only
+ * reads Play's own report buckets (gs://pubsite_prod_...).
  *
  * Tokens are only ever requested from Google's fixed token endpoint (TOKEN_URL).
  * The token_uri field inside a key file is ignored on purpose, so an edited file
@@ -36,8 +39,10 @@ import { PlayError } from './errors.js';
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const ANDROID_PUBLISHER_SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 export const REPORTING_SCOPE = 'https://www.googleapis.com/auth/playdeveloperreporting';
+/** Read-only Cloud Storage, for Play's bulk reports (gs://pubsite_prod_...). */
+export const STORAGE_READ_SCOPE = 'https://www.googleapis.com/auth/devstorage.read_only';
 /** Every scope a service account asks for (space-separated, as Google expects). */
-export const PLAY_SCOPES = `${ANDROID_PUBLISHER_SCOPE} ${REPORTING_SCOPE}`;
+export const PLAY_SCOPES = `${ANDROID_PUBLISHER_SCOPE} ${REPORTING_SCOPE} ${STORAGE_READ_SCOPE}`;
 
 /** Google caps service-account assertions at one hour. */
 const ASSERTION_LIFETIME_S = 3600;

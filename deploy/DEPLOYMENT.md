@@ -13,14 +13,15 @@ This guide covers:
 
 ## Getting Google credentials
 
-The server uses two Google APIs, and both must be switched on in the Google Cloud project your credentials belong to:
+The server uses two Google APIs, and both must be switched on in the Google Cloud project your credentials belong to. The statistics tools also read Play's bulk reports from Cloud Storage:
 
 | API | Used for |
 |---|---|
 | **Google Play Android Developer API** (`androidpublisher.googleapis.com`) | releases, tracks, testers, listings, reviews, subscriptions, products, orders, purchases, users, app recovery, Data safety |
 | **Google Play Developer Reporting API** (`playdeveloperreporting.googleapis.com`) | the list of apps, Android vitals, anomalies, crash and ANR reports |
+| **Cloud Storage** (`storage.googleapis.com`, read-only) | the statistics tools: installs, store listing performance and rating history, from the monthly reports Play writes to your developer account's bucket. On by default in new Cloud projects. |
 
-**First, in [Google Cloud console](https://console.cloud.google.com/):** create (or pick) a project, then go to **APIs & Services → Library** and **Enable** both APIs above. Without them, calls fail with "API not enabled" (`play_hello` checks each one separately).
+**First, in [Google Cloud console](https://console.cloud.google.com/):** create (or pick) a project, then go to **APIs & Services → Library** and **Enable** both Play APIs above. Without them, calls fail with "API not enabled" (`play_hello` checks each one separately).
 
 ### Option A: service account (recommended)
 
@@ -33,7 +34,7 @@ A service account is a robot Google account. Nothing expires, and you choose exa
 
    | Permission (Play Console) | Needed for |
    |---|---|
-   | View app information and download bulk reports (read-only) | every read tool |
+   | View app information and download bulk reports (read-only) | every read tool. The statistics tools need it **account-wide** (Account permissions): on single apps it doesn't open the reports bucket |
    | View app quality information | vitals, anomalies, crash reports (`play_list_apps` too) |
    | Reply to reviews | `play_reply_to_review` |
    | Release to testing tracks | releases, rollouts and testers on internal / closed / open testing tracks, app recovery |
@@ -47,20 +48,25 @@ A service account is a robot Google account. Nothing expires, and you choose exa
    Grant only what you use: a key with read permissions can't change anything, whatever the "Allow Write Tools" setting says.
 5. Use the JSON file's contents as the credential (the key portal's **Service Account JSON Key** field, `PLAY_SERVICE_ACCOUNT_FILE` locally, or `X-Play-Service-Account` when self-hosting).
 
-New permissions usually apply within minutes, occasionally up to a day for a brand-new service account. Until then calls fail with "The caller does not have permission". You no longer need to link the Cloud project in Play Console's "API access" page.
+New permissions usually apply within minutes, occasionally up to a day for a brand-new service account (Cloud Storage access to the reports bucket can take the longest). Until then calls fail with "The caller does not have permission". You no longer need to link the Cloud project in Play Console's "API access" page.
+
+**For the statistics tools, copy the reports bucket:** Play Console → **Manage account → Play apps reports → Statistics** → **Copy Cloud Storage URI** (older menus: Download reports → Statistics) (`gs://pubsite_prod_rev_<number>` or `gs://pubsite_prod_<number>`; the number is often not your developer account ID). Save it in the connection's **Reports Bucket**, `PLAY_REPORTS_BUCKET` locally or `X-Play-Reports-Bucket` when self-hosting. No API reveals it; without it, the tools guess from the developer account ID, which works only for some accounts.
 
 Note: an app can only be managed through the API after its first release was created in Play Console.
 
 ### Option B: OAuth refresh token (your own Google account)
 
-The server then sees what your Google account sees in Play Console. Same steps as for the Search Console server (Google Auth Platform → branding, audience, **publish the app** so refresh tokens don't expire after 7 days, a Web client with `https://developers.google.com/oauthplayground` as redirect URI), with both scopes:
+The server then sees what your Google account sees in Play Console. Same steps as for the Search Console server (Google Auth Platform → branding, audience, **publish the app** so refresh tokens don't expire after 7 days, a Web client with `https://developers.google.com/oauthplayground` as redirect URI), with both Play scopes, and the read-only Cloud Storage scope for the statistics tools:
 
 ```
 https://www.googleapis.com/auth/androidpublisher
 https://www.googleapis.com/auth/playdeveloperreporting
+https://www.googleapis.com/auth/devstorage.read_only
 ```
 
-To make the refresh token in [OAuth Playground](https://developers.google.com/oauthplayground): open the settings (gear icon), tick **Use your own OAuth credentials** and enter the client ID and secret; paste both scopes into **Input your own scopes**, **Authorize APIs** and sign in with a Google account that has the Play Console permissions you need; then **Exchange authorization code for tokens** and copy the refresh token.
+(A refresh token made before the statistics tools existed has no Cloud Storage scope: everything else keeps working, and `play_hello` tells you to make a new one if you want statistics. Paste the new token with **Edit** on the connection in the key portal: the key and its URL stay the same.)
+
+To make the refresh token in [OAuth Playground](https://developers.google.com/oauthplayground): open the settings (gear icon), tick **Use your own OAuth credentials** and enter the client ID and secret; paste the scopes into **Input your own scopes** (space-separated), **Authorize APIs** and sign in with a Google account that has the Play Console permissions you need; then **Exchange authorization code for tokens** and copy the refresh token.
 
 Use the client ID, client secret and refresh token in the key portal's three OAuth fields (option B, [below](#the-key-service-connector)), locally (`PLAY_OAUTH_*`) or when self-hosting (`X-Play-Client-Id`, `X-Play-Client-Secret`, `X-Play-Refresh-Token`). The server then acts as that account: with the owner's account it can see and, with write tools on, change everything the owner can (production releases still need confirming).
 
@@ -73,6 +79,7 @@ Use the client ID, client secret and refresh token in the key portal's three OAu
    - paste the service account JSON (option A), or fill in the OAuth Client ID, Client Secret and Refresh Token (option B);
    - optionally set a **Default App** (package name, e.g. `com.example.app`) so tools work without naming the app;
    - optionally set your **Developer Account ID** (the number in your Play Console URL, `play.google.com/console/developers/<number>`) so the user and permission tools work without naming it;
+   - optionally set the **Reports Bucket** (Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI) for the statistics tools;
    - type `yes` in **Allow Write Tools** only if the assistant should be able to release, change rollouts, reply to reviews, edit listings or the catalog, or act on purchases. Production releases still run as a dry run until a call confirms them.
 3. Add the server to your MCP client with your personal key:
 
@@ -89,9 +96,11 @@ Use the client ID, client secret and refresh token in the key portal's three OAu
 
    Clients that support custom headers can keep the key out of the URL: `POST https://mcp.techmavie.digital/googleplayconsole/mcp` with `Authorization: Bearer usr_YOUR_KEY`. Add `?read_only=true` to the URL to hide the write tools for one client even when the connection allows them.
 
-4. Ask the assistant to run `play_hello`. It should list your apps and confirm both APIs work.
+4. Ask the assistant to run `play_hello`. It should list your apps, confirm both APIs work and, with a reports bucket, that it can read the bulk reports.
 
-The hosted server never uploads or downloads files: release version codes that CI (Gradle Play Publisher, fastlane `supply`, a GitHub Action) or Play Console already uploaded.
+To change a setting later (a new refresh token, the reports bucket, write tools on or off), use **Edit** on the connection in the key portal. The `usr_` key and its URL stay the same, saved secrets are never shown (leave one empty to keep it), and the server uses the new settings within about a minute.
+
+The hosted server never uploads files or saves downloads: release version codes that CI (Gradle Play Publisher, fastlane `supply`, a GitHub Action) or Play Console already uploaded. The statistics tools read Play's report CSVs into memory.
 
 ---
 
@@ -112,7 +121,7 @@ The hosted server never uploads or downloads files: release version codes that C
 }
 ```
 
-Alternatives to `PLAY_SERVICE_ACCOUNT_FILE`: `PLAY_SERVICE_ACCOUNT_JSON` (the file's contents, or base64 of them), or `PLAY_OAUTH_CLIENT_ID` + `PLAY_OAUTH_CLIENT_SECRET` + `PLAY_OAUTH_REFRESH_TOKEN`. Add `"PLAY_ALLOW_WRITES": "true"` for the write tools and `"PLAY_DEVELOPER_ID": "<number>"` for the user tools.
+Alternatives to `PLAY_SERVICE_ACCOUNT_FILE`: `PLAY_SERVICE_ACCOUNT_JSON` (the file's contents, or base64 of them), or `PLAY_OAUTH_CLIENT_ID` + `PLAY_OAUTH_CLIENT_SECRET` + `PLAY_OAUTH_REFRESH_TOKEN`. Add `"PLAY_ALLOW_WRITES": "true"` for the write tools, `"PLAY_DEVELOPER_ID": "<number>"` for the user tools and `"PLAY_REPORTS_BUCKET": "gs://pubsite_prod_..."` for the statistics tools.
 
 From a checkout, `npm install && npm run build`, then use `"command": "node", "args": ["<path>/dist/cli.js"]`. `npm run smoke` runs a read-only live check against your real apps (`SMOKE_WRITE=1` adds one validate-only edit that is never committed).
 
@@ -210,9 +219,10 @@ Hosted mode uses the `google-play-console` connector in [mcp-key-service](https:
 | Service Account JSON Key | `play_service_account_json` | Option A. The whole `.json` key file, or base64 of it: a `service_account` key with `client_email` and `private_key` (a gcloud `authorized_user` file works too). |
 | OAuth Client ID (option B) | `play_oauth_client_id` | Option B, with the next two. |
 | OAuth Client Secret (option B) | `play_oauth_client_secret` | Option B. |
-| OAuth Refresh Token (option B) | `play_oauth_refresh_token` | Option B. Made with both Play scopes; the OAuth app must be published, or the token expires after 7 days. |
+| OAuth Refresh Token (option B) | `play_oauth_refresh_token` | Option B. Made with both Play scopes (plus `devstorage.read_only` for the statistics tools); the OAuth app must be published, or the token expires after 7 days. |
 | Default App (package name) | `play_default_package` | Optional. An Android package name, e.g. `com.example.app`. |
 | Developer Account ID | `play_developer_id` | Optional. The number in the Play Console URL (`play.google.com/console/developers/<number>`), 5 to 25 digits. The default for the user and permission tools. |
+| Reports Bucket | `play_reports_bucket` | Optional. Play's bulk-reports bucket for the statistics tools: `pubsite_prod_...` or its `gs://` URI from Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Must match `^(gs://)?pubsite_prod_[a-z0-9_]{1,49}(/.*)?$` (case-insensitive); anything else is ignored. |
 | Allow Write Tools | `play_allow_writes` | Optional. `yes` shows the write tools. |
 
 The portal checks these when a connection is saved, with the same rules this server applies: a key or all three OAuth values must be there. Only the server ID `google-play-console` can resolve these keys, and the portal gives users the URL `https://mcp.techmavie.digital/googleplayconsole/mcp/usr_...`.
@@ -233,7 +243,7 @@ BASE=https://your-domain/googleplayconsole
    curl -s $BASE/health
    ```
 
-2. Server card. It lists all 93 tools, with `requiresWriteAccess` on the 51 write tools:
+2. Server card. It lists all 96 tools, with `requiresWriteAccess` on the 51 write tools:
 
    ```bash
    curl -s $BASE/.well-known/mcp/server-card.json | head -c 600
@@ -251,7 +261,7 @@ BASE=https://your-domain/googleplayconsole
    curl -s -X POST $BASE/mcp/usr_00000000000000000000000000000000 -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
    ```
 
-5. A real connection: `play_hello` signs in to Google, lists the apps (Reporting API) and reads one app's releases (publishing API). With a hosted key:
+5. A real connection: `play_hello` signs in to Google, lists the apps (Reporting API), reads one app's releases (publishing API) and, when a reports bucket is set, lists it (Cloud Storage). With a hosted key:
 
    ```bash
    curl -s -X POST $BASE/mcp/usr_YOUR_KEY -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"play_hello","arguments":{}}}'
@@ -288,6 +298,9 @@ BASE=https://your-domain/googleplayconsole
 | "update_mask names …, but the … you sent has no such field" | Read the resource first and send the full value of every field named in `update_mask`. |
 | "Google rejected the service account key ('Invalid JWT Signature')" | The key was deleted or disabled. Create a new JSON key. |
 | "Google's quota for this request is used up" | Review reads allow about 200 requests an hour; wait and try again. |
+| "No reports bucket is set…" / "There is no Cloud Storage bucket with this name" / "neither gs://… nor gs://… exists" | The statistics tools need the bulk-reports bucket: Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Save it as the connection's Reports Bucket. |
+| "Google Cloud Storage refused …" | The account lacks the **account-level** permission "View app information and download bulk reports" (app-level isn't enough), the permission hasn't reached Cloud Storage yet (up to a day), or the bucket name is wrong. |
+| "…token has no Cloud Storage access…" | An OAuth refresh token made without `https://www.googleapis.com/auth/devstorage.read_only`. Make a new one with all three scopes. |
 | `502` "returned no Google credentials for this key" | The key-service connection has no key saved. Re-save it in the portal. |
 | `403` "This key is invalid, revoked or suspended" | Wrong or revoked `usr_` key, or a key for a different connector. |
 
@@ -296,15 +309,19 @@ Data questions:
 - **Only a week of reviews?** Google's API returns reviews written or edited in about the last 7 days, with text, for production only.
 - **Vitals for yesterday missing?** Vitals lag a day or two; `play_get_vitals_freshness` shows the newest day. Daily data is in Pacific time.
 - **No vitals at all?** Google withholds vitals until an app has enough active users.
+- **Statistics end a few days ago?** Play adds days to the bulk reports 3 to 7 days late (often sooner) and rewrites the current month's file as it goes. Without dates, the tools end on the newest day in the reports.
+- **Store listing visitors don't match Play Console?** The reports count unique visitors per day; the tools add the days up, so a person who visits on two days counts twice. Play Console's 28-day view counts them once.
+- **Impressions, first opens, monthly active devices, retention?** These figures on Play Console's "Your performance on Play" page are not in the bulk reports or any public Google API.
 
 ---
 
 ## Security notes
 
 - Credentials live only in memory for the request that uses them. They are never written to disk, logged or shared between users.
-- Access tokens are only requested from `https://oauth2.googleapis.com/token`; the `token_uri` inside a key file is ignored. API calls only go to `androidpublisher.googleapis.com` and `playdeveloperreporting.googleapis.com` (an allowlist checked on every request), and every ID from a tool argument is encoded as one path segment.
-- The server never reads or writes local files for callers: no bundle, APK, mapping or image uploads, no binary downloads.
+- Access tokens are only requested from `https://oauth2.googleapis.com/token`; the `token_uri` inside a key file is ignored. API calls only go to `androidpublisher.googleapis.com`, `playdeveloperreporting.googleapis.com` and `storage.googleapis.com` (an allowlist checked on every request), and every ID from a tool argument is encoded as one path segment.
+- Cloud Storage is read-only (the `devstorage.read_only` scope), and only buckets named like Play's (`pubsite_prod_...`) are read. Report file names are built by the server from the report type, a validated package name, a month and a fixed list of breakdowns, so no tool argument can point the token at another bucket or file.
+- The server never reads or writes local files for callers: no bundle, APK, mapping or image uploads, no binary downloads. Report CSVs are read into memory within the response-size limit.
 - Without "Allow Write Tools" the write tools are not even listed. With it, production releases are still a dry run until confirmed, commits never cancel a review unless asked, and failed edits are deleted.
 - Requests that are safe to repeat (reads, PUT, DELETE) are retried on rate limits and server errors; other writes and commits never are.
-- Review texts and crash reports come from strangers: the server fences them and marks them as data, not instructions.
+- Review texts, crash reports, search terms and UTM values come from strangers: the server fences them and marks them as data, not instructions.
 - Rotate keys by creating a new one in Google Cloud, updating the connection, then deleting the old key.

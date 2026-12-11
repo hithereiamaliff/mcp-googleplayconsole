@@ -1,16 +1,27 @@
 /**
  * play_hello: how this connection is set up, and (optionally) whether Google
- * accepts its credentials for both Play APIs. The first thing to call when
- * something fails.
+ * accepts its credentials for both Play APIs and the bulk-reports bucket. The
+ * first thing to call when something fails.
  */
 
 import { z } from 'zod';
-import { REPORTING_SCOPE } from '../google/auth.js';
+import { REPORTING_SCOPE, STORAGE_READ_SCOPE } from '../google/auth.js';
 import { appPath, seg } from '../google/client.js';
+import { FIND_REPORTS_BUCKET, PlayError } from '../google/errors.js';
+import { bucketCandidates, listReportObjects, type BucketCandidate } from '../google/reports.js';
 import { SERVER_VERSION } from '../version.js';
 import { bullets, plural } from '../utils/format.js';
 import { searchApps } from './apps.js';
 import { defineTool, READ_ONLY, textResult } from './shared.js';
+
+/** OAuth scopes that can list and read Cloud Storage objects. */
+const STORAGE_SCOPES_THAT_READ = new Set([
+  STORAGE_READ_SCOPE,
+  'https://www.googleapis.com/auth/devstorage.read_write',
+  'https://www.googleapis.com/auth/devstorage.full_control',
+  'https://www.googleapis.com/auth/cloud-platform',
+  'https://www.googleapis.com/auth/cloud-platform.read-only',
+]);
 
 export const hello = defineTool({
   name: 'play_hello',
@@ -18,11 +29,15 @@ export const hello = defineTool({
   group: 'meta',
   description:
     'Check that the Google Play Console MCP server is reachable and see how this connection is set up: who it signs in as, ' +
-    'whether write tools are on, and the default app and developer account. Unless check_connection is false, it also signs ' +
-    'in to Google, lists the apps the account can see (Reporting API) and reads one app\'s releases (publishing API), so ' +
-    'each API\'s setup is checked separately. Call this first when another tool fails with a sign-in or permission error.',
+    'whether write tools are on, and the default app, developer account and reports bucket. Unless check_connection is ' +
+    'false, it also signs in to Google, lists the apps the account can see (Reporting API), reads one app\'s releases ' +
+    '(publishing API) and opens the bulk-reports bucket used by the statistics tools (Cloud Storage), so each part of the ' +
+    'setup is checked separately. Call this first when another tool fails with a sign-in or permission error.',
   inputSchema: {
-    check_connection: z.boolean().default(true).describe('Also sign in to Google and test both Play APIs (two or three API calls)'),
+    check_connection: z
+      .boolean()
+      .default(true)
+      .describe('Also sign in to Google and test both Play APIs and the reports bucket (up to five API calls)'),
   },
   annotations: READ_ONLY,
   async handler(args, ctx) {
@@ -47,6 +62,14 @@ export const hello = defineTool({
         ],
         ['Default app', ctx.defaultPackage ?? 'none (pass package_name to each tool)'],
         ['Default developer account', ctx.defaultDeveloperId ?? 'none (the user tools need developer_id)'],
+        [
+          'Reports bucket',
+          ctx.reportsBucket
+            ? `gs://${ctx.reportsBucket}`
+            : ctx.defaultDeveloperId
+              ? 'none (the statistics tools try gs://pubsite_prod_rev_<developer account ID>, then gs://pubsite_prod_<developer account ID>)'
+              : 'none (the statistics tools need reports_bucket)',
+        ],
         ['Tools available', String(ctx.enabledTools.length)],
         ['Time', new Date().toISOString()],
       ]),
@@ -100,9 +123,46 @@ export const hello = defineTool({
       }
     }
 
+    // 3. Cloud Storage: Play's bulk reports (installs, store listing performance, ratings). One listing, or two guesses.
+    lines.push('');
+    let candidates: BucketCandidate[] = [];
+    try {
+      candidates = bucketCandidates(undefined, ctx);
+    } catch {
+      // No bucket set and no developer account ID to guess it from.
+    }
+    if (candidates.length === 0) {
+      lines.push(
+        'ℹ️ Bulk reports not checked: no reports bucket is set, so the statistics tools (play_get_install_stats, ' +
+          `play_get_store_performance, play_get_rating_stats) need reports_bucket. ${FIND_REPORTS_BUCKET}`,
+      );
+    } else {
+      try {
+        const { bucket, objects } = await listReportObjects(client, candidates, 'stats/', 1);
+        const where = `\`gs://${bucket.name}\`${bucket.source === 'guess' ? ' (guessed from the developer account ID: save it as the reports bucket)' : ''}`;
+        lines.push(
+          objects.length > 0
+            ? `✅ Bulk reports: can read ${where} (installs, store listing performance, ratings).`
+            : `✅ Bulk reports: can open ${where}, but it holds no statistics yet. Play adds them a few days after an app's first installs.`,
+        );
+      } catch (error) {
+        const guessMissing = candidates[0].source === 'guess' && error instanceof PlayError && error.kind === 'not_found';
+        lines.push(
+          `${guessMissing ? 'ℹ️' : '❌'} Bulk reports (installs, store listing performance, ratings): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
     const scopes = client.grantedScopes;
     if (scopes && !scopes.includes(REPORTING_SCOPE)) {
       lines.push('', `⚠️ This OAuth token has no ${REPORTING_SCOPE} scope, so vitals and the app list won't work. Create a new refresh token with both scopes.`);
+    }
+    if (scopes && !scopes.some(scope => STORAGE_SCOPES_THAT_READ.has(scope))) {
+      lines.push(
+        '',
+        `⚠️ This OAuth token has no ${STORAGE_READ_SCOPE} scope, so the statistics tools can't read Play's bulk reports. ` +
+          'Create a new refresh token that also has it.',
+      );
     }
     return textResult(lines.join('\n'));
   },

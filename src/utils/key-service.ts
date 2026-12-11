@@ -18,8 +18,8 @@
  *
  * The live `google-play-console` connector in mcp-key-service (fields listed in
  * deploy/DEPLOYMENT.md) stores a service account key or an OAuth client ID,
- * secret and refresh token, plus an optional default app, developer account ID
- * and allow-writes flag.
+ * secret and refresh token, plus an optional default app, developer account ID,
+ * bulk-reports bucket and allow-writes flag.
  *
  * Successful lookups are cached for 60s, rejected keys for 10s, and concurrent
  * lookups for the same key share one request.
@@ -39,6 +39,8 @@ export interface ResolvedCredentials {
   defaultPackage?: string;
   /** Developer account ID used by the user and permission tools when a call leaves out developer_id. */
   developerId?: string;
+  /** Cloud Storage bucket of Play's bulk reports (pubsite_prod_... or its gs:// URI), for the statistics tools. */
+  reportsBucket?: string;
   /** Raw "Allow Write Tools" value from the portal ("yes" enables write tools). */
   allowWrites?: string;
 }
@@ -62,6 +64,7 @@ const CLIENT_SECRET_FIELDS = ['play_oauth_client_secret', 'oauth_client_secret',
 const REFRESH_TOKEN_FIELDS = ['play_oauth_refresh_token', 'oauth_refresh_token', 'refresh_token', 'refreshToken', 'PLAY_OAUTH_REFRESH_TOKEN'];
 const DEFAULT_PACKAGE_FIELDS = ['play_default_package', 'default_package', 'package_name', 'defaultPackage', 'PLAY_DEFAULT_PACKAGE'];
 const DEVELOPER_ID_FIELDS = ['play_developer_id', 'developer_id', 'developerId', 'PLAY_DEVELOPER_ID'];
+const REPORTS_BUCKET_FIELDS = ['play_reports_bucket', 'reports_bucket', 'reportsBucket', 'PLAY_REPORTS_BUCKET'];
 const ALLOW_WRITES_FIELDS = ['play_allow_writes', 'allow_writes', 'allowWrites', 'PLAY_ALLOW_WRITES'];
 
 export interface KeyServiceConfig {
@@ -204,6 +207,7 @@ export class KeyServiceClient {
       refreshToken: firstString(creds, REFRESH_TOKEN_FIELDS),
       defaultPackage: firstString(creds, DEFAULT_PACKAGE_FIELDS),
       developerId: firstString(creds, DEVELOPER_ID_FIELDS),
+      reportsBucket: firstString(creds, REPORTS_BUCKET_FIELDS),
       allowWrites: firstString(creds, ALLOW_WRITES_FIELDS),
     };
     if (!credentials.serviceAccountJson && !credentials.clientId && !credentials.clientSecret && !credentials.refreshToken) {

@@ -1,10 +1,14 @@
 /**
- * A small fetch-based client for the two Google Play APIs:
+ * A small fetch-based client for the two Google Play APIs, and the Cloud
+ * Storage JSON API for Play's bulk reports:
  *
  *   publisher  https://androidpublisher.googleapis.com/androidpublisher/v3
  *              (releases, listings, reviews, monetization, purchases, users...)
  *   reporting  https://playdeveloperreporting.googleapis.com/v1beta1
  *              (Android vitals, crash reports, the list of apps)
+ *   storage    https://storage.googleapis.com/storage/v1
+ *              (read-only: the monthly statistics CSVs Play writes to the
+ *              developer account's gs://pubsite_prod_... bucket; see reports.ts)
  *
  * Why not the googleapis package: it is over 200 MB unpacked. Plain fetch keeps
  * the Docker image small and makes every request easy to see and test.
@@ -21,7 +25,8 @@
  *     writes (POST, PATCH) are never retried: a write that timed out may have
  *     worked.
  *   - Every request has a timeout and a response-size limit, and redirects are
- *     refused (Google's APIs never redirect).
+ *     refused (Google's APIs never redirect). Downloads (download()) are read
+ *     into memory within the same limit, never written to disk.
  */
 
 import type { TokenProvider } from './auth.js';
@@ -30,13 +35,18 @@ import { apiError, PlayError, type ApiName, type GoogleErrorBody } from './error
 export const API_BASES: Record<ApiName, string> = {
   publisher: 'https://androidpublisher.googleapis.com/androidpublisher/v3',
   reporting: 'https://playdeveloperreporting.googleapis.com/v1beta1',
+  storage: 'https://storage.googleapis.com/storage/v1',
 };
 
 /**
  * The only hosts an access token may be sent to (the token endpoint itself,
  * oauth2.googleapis.com, is fixed in auth.ts).
  */
-export const ALLOWED_HOSTS: ReadonlySet<string> = new Set(['androidpublisher.googleapis.com', 'playdeveloperreporting.googleapis.com']);
+export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
+  'androidpublisher.googleapis.com',
+  'playdeveloperreporting.googleapis.com',
+  'storage.googleapis.com',
+]);
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -153,6 +163,25 @@ export class PlayClient {
    * Throws PlayError with a fix-it message for every failure.
    */
   async request<T>(api: ApiName, method: Method, path: string, opts: RequestOptions = {}): Promise<T | undefined> {
+    const res = await this.send(api, method, path, opts, 'application/json');
+    return res ? this.readJson<T>(res) : undefined;
+  }
+
+  /**
+   * GET a file's bytes (a Cloud Storage object with alt=media), read into memory
+   * within the response-size limit. Retried like any GET.
+   */
+  async download(api: ApiName, path: string, query?: Query): Promise<Buffer> {
+    const res = await this.send(api, 'GET', path, { query }, '*/*');
+    return res ? this.readBytes(res, api) : Buffer.alloc(0);
+  }
+
+  /**
+   * Send a request, retrying when that is safe, and return the successful
+   * response with its body unread (undefined for a DELETE that an earlier,
+   * unclear attempt already carried out). Throws PlayError for every failure.
+   */
+  private async send(api: ApiName, method: Method, path: string, opts: RequestOptions, accept: string): Promise<Response | undefined> {
     const url = this.buildUrl(api, path, opts.query);
     const repeatable = opts.readOnly === true || method === 'GET' || method === 'PUT' || method === 'DELETE';
     // Set once an earlier attempt may have reached Google (timeout, dropped connection, 5xx).
@@ -168,7 +197,7 @@ export class PlayClient {
           method,
           headers: {
             Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
+            Accept: accept,
             ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           },
           body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -184,7 +213,7 @@ export class PlayClient {
         throw this.networkError(error, api, method, opts.readOnly === true);
       }
 
-      if (res.ok) return this.readJson<T>(res);
+      if (res.ok) return res;
 
       // Rate limited: Google refused the request before doing anything, so any method may try again.
       if (res.status === 429 && canRetry) {
@@ -231,16 +260,47 @@ export class PlayClient {
     }
   }
 
-  private tooLarge(): PlayError {
-    const mb = Math.round(this.maxResponseBytes / 1024 / 1024);
-    return new PlayError('upstream', `Google's response is larger than this server's ${mb} MB limit. Ask for fewer results (a smaller page size).`);
+  /** Read a file's bytes, stopping as soon as they pass the size limit (also when Google sends no Content-Length). */
+  private async readBytes(res: Response, api: ApiName): Promise<Buffer> {
+    const hint = 'Ask for a smaller breakdown (for example country instead of device) or fewer months.';
+    const declared = Number(res.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      throw this.tooLarge(hint);
+    }
+    if (!res.body) return Buffer.alloc(0);
+    const reader = res.body.getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > this.maxResponseBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw this.tooLarge(hint);
+        }
+        chunks.push(Buffer.from(value));
+      }
+    } catch (error) {
+      if (error instanceof PlayError) throw error;
+      throw new PlayError('network', `The download from ${new URL(API_BASES[api]).host} was cut off. Try again in a moment.`);
+    }
+    return Buffer.concat(chunks, total);
+  }
+
+  private tooLarge(hint = 'Ask for fewer results (a smaller page size).'): PlayError {
+    const mb = this.maxResponseBytes / 1024 / 1024;
+    const limit = mb >= 1 ? `${Math.round(mb)} MB` : `${Math.ceil(this.maxResponseBytes / 1024)} KB`;
+    return new PlayError('upstream', `Google's response is larger than this server's ${limit} limit. ${hint}`);
   }
 
   private networkError(error: unknown, api: ApiName, method: Method, readOnly: boolean): PlayError {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const write = method !== 'GET' && !readOnly;
     const unsure = write ? ' The change may or may not have been made: check before trying again.' : '';
-    const host = api === 'publisher' ? 'androidpublisher.googleapis.com' : 'playdeveloperreporting.googleapis.com';
+    const host = new URL(API_BASES[api]).host;
     return timedOut
       ? new PlayError('timeout', `Google did not answer within ${Math.round(this.timeoutMs / 1000)}s.${unsure || ' Try again in a moment.'}`)
       : new PlayError('network', `Could not reach ${host}.${unsure || ' Try again in a moment.'}`);

@@ -11,6 +11,7 @@ import {
   parseCredentialsJson,
   PLAY_SCOPES,
   REPORTING_SCOPE,
+  STORAGE_READ_SCOPE,
   TokenProvider,
   TOKEN_URL,
   type GoogleCredentials,
@@ -35,7 +36,7 @@ function client(fetchImpl: typeof fetch, credentials: GoogleCredentials = SA, ex
 
 const RELEASES = '/applications/com.example.app/tracks/production/releases';
 
-test('service account sign-in: one verified token request for both Play scopes, reused for every call', async () => {
+test('service account sign-in: one verified token request for both Play scopes and Cloud Storage (read-only), reused for every call', async () => {
   const google = fakeGoogle({ [`GET ${P}/tracks/production/releases`]: () => json({ releases: [] }) });
   const c = client(google.fetch);
   await c.get('publisher', RELEASES);
@@ -45,7 +46,8 @@ test('service account sign-in: one verified token request for both Play scopes, 
   const { valid, claims } = verifyAssertion(form.get('assertion')!);
   assert.equal(valid, true);
   assert.equal(claims.iss, TEST_SA_EMAIL);
-  assert.equal(claims.scope, `${ANDROID_PUBLISHER_SCOPE} ${REPORTING_SCOPE}`);
+  assert.equal(claims.scope, `${ANDROID_PUBLISHER_SCOPE} ${REPORTING_SCOPE} ${STORAGE_READ_SCOPE}`);
+  assert.equal(STORAGE_READ_SCOPE, 'https://www.googleapis.com/auth/devstorage.read_only');
   assert.equal(google.tokenCalls()[0].url, TOKEN_URL, "the key file's token_uri is never used");
   assert.equal(google.apiCalls()[0].headers.authorization, `Bearer ${TEST_ACCESS_TOKEN}`);
   assert.deepEqual(google.apiCalls().map(r => r.host), ['androidpublisher.googleapis.com', 'playdeveloperreporting.googleapis.com']);

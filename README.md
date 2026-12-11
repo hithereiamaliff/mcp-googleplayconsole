@@ -1,8 +1,8 @@
 # Google Play Console MCP Server
 
-An MCP (Model Context Protocol) server for the [Google Play Console](https://play.google.com/console). It lets Claude and other AI assistants check how an Android app is doing (releases, Android vitals, crash reports, reviews), steer releases and staged rollouts safely, reply to reviews, edit store listings, manage subscriptions and in-app products, look up orders and purchases, and manage who has access.
+An MCP (Model Context Protocol) server for the [Google Play Console](https://play.google.com/console). It lets Claude and other AI assistants check how an Android app is doing (releases, Android vitals, crash reports, reviews, installs and store listing conversion), steer releases and staged rollouts safely, reply to reviews, edit store listings, manage subscriptions and in-app products, look up orders and purchases, and manage who has access.
 
-**93 tools**: 42 read-only tools that are always available, and 51 that change Play Console, which appear only when a connection allows writes. Every tool is annotated read-only or destructive, so clients know when to ask first. Run it hosted (multi-user, via [mcp-key-service](https://mcpkeys.techmavie.digital)) or locally over stdio.
+**96 tools**: 45 read-only tools that are always available, and 51 that change Play Console, which appear only when a connection allows writes. Every tool is annotated read-only or destructive, so clients know when to ask first. Run it hosted (multi-user, via [mcp-key-service](https://mcpkeys.techmavie.digital)) or locally over stdio.
 
 **Hosted endpoint:** `https://mcp.techmavie.digital/googleplayconsole/mcp/usr_YOUR_KEY`
 
@@ -16,6 +16,7 @@ An MCP (Model Context Protocol) server for the [Google Play Console](https://pla
 | **Store listing** | `play_list_listings`, `play_get_listing`, `play_update_listing`*, `play_get_app_details`, `play_update_app_details`*, `play_list_listing_images`, deletes* |
 | **Reviews** | `play_list_reviews` (filter by stars, language, unanswered), `play_get_review`, `play_reply_to_review`* (with a dry run) |
 | **Vitals** | `play_get_vitals_summary` (against Google's bad-behaviour thresholds), `play_query_vitals` (crash, ANR, slow starts, rendering, wakeups, wakelocks, low-memory kills, memory), `play_compare_vitals_by_version`, `play_list_anomalies`, `play_search_error_issues`, `play_search_error_reports`, `play_get_vitals_freshness`, `play_get_release_filter_options` |
+| **Statistics** | `play_get_install_stats` (installs, uninstalls and active devices, by country, language, device, app version, Android version or carrier), `play_get_store_performance` (store listing visitors, acquisitions and conversion by traffic source, country, search term or UTM campaign), `play_get_rating_stats` (rating history). From Play's monthly bulk reports: see [Statistics](#statistics) |
 | **Subscriptions** | list, get, create*, update*, base plan and offer states*, offers*, price migration*, deletes* |
 | **One-time products** | list, get, offers, `play_convert_region_prices`, create or update*, states*, deletes* |
 | **Orders and purchases** | `play_get_orders`, purchase status by token, `play_list_voided_purchases`, refund*, acknowledge*, consume*, cancel*, revoke*, defer* |
@@ -30,6 +31,8 @@ Examples of what to ask:
 - "How is com.example.app doing? Anything over Google's crash or ANR thresholds?"
 - "What are people complaining about in this week's 1- and 2-star reviews? Draft replies, don't post yet."
 - "Did version 415 make crashes worse than 414? Show the top crash issues."
+- "How many installs did we get in November, and from which countries?"
+- "Did the installs from our Meta ad links (UTM campaign launch_nov) convert better than Google Play search?"
 - "Promote the beta release to production as a 10% staged rollout." (You get a dry-run preview first.)
 - "The crash rate spiked: halt the production rollout."
 - "Fix the typo in the German release notes without touching the rollout."
@@ -45,15 +48,15 @@ Releasing to millions of users is not something an assistant should do by accide
 - **Reviews in progress are never cancelled by accident.** Google's default commit cancels a submission that is in review and resubmits everything; this server fails instead unless asked (`changes_in_review_behavior`), and `changes_not_sent_for_review` saves without submitting.
 - **No blind retries.** Only requests that are safe to repeat are retried. A commit that loses its connection is reported as **outcome unknown**, never retried.
 - **Catalog writes are checked.** Subscriptions and products change immediately, so an `update_mask` that names a field you didn't send (which Google would clear) is refused.
-- **Untrusted text is fenced.** Review texts, author names and crash reports are shown as data and labelled so the model doesn't follow instructions inside them.
-- **No files.** The server never uploads or downloads files: releases use version codes that CI (or Play Console) already uploaded.
+- **Untrusted text is fenced.** Review texts, author names, crash reports, search terms and UTM values are shown as data and labelled so the model doesn't follow instructions inside them.
+- **No files.** The server never uploads files or saves downloads: releases use version codes that CI (or Play Console) already uploaded, and Play's statistics reports are read into memory. It only reads Play's own report buckets (`gs://pubsite_prod_...`), and builds every report file name itself.
 
 ## Quick start
 
 ### Option 1: Hosted (recommended)
 
 1. Create a **service account key** and invite the service account in Play Console → Users and permissions, or make an **OAuth refresh token** for your own Google account. Step-by-step, including which permissions each tool needs: [deploy/DEPLOYMENT.md → Getting Google credentials](deploy/DEPLOYMENT.md#getting-google-credentials).
-2. Sign in at **https://mcpkeys.techmavie.digital** and create a **Google Play Console** connection with that key (option A) or the OAuth client ID, secret and refresh token (option B). Optionally set a default app, your developer account ID (for the user tools) and allow write tools.
+2. Sign in at **https://mcpkeys.techmavie.digital** and create a **Google Play Console** connection with that key (option A) or the OAuth client ID, secret and refresh token (option B). Optionally set a default app, your developer account ID (for the user tools), the reports bucket (for the statistics tools) and allow write tools.
 3. Add the server to your MCP client:
 
    ```json
@@ -86,7 +89,7 @@ Releasing to millions of users is not something an assistant should do by accide
 }
 ```
 
-Or `PLAY_OAUTH_CLIENT_ID` + `PLAY_OAUTH_CLIENT_SECRET` + `PLAY_OAUTH_REFRESH_TOKEN`. Add `"PLAY_ALLOW_WRITES": "true"` for the write tools and `"PLAY_DEVELOPER_ID"` for the user tools.
+Or `PLAY_OAUTH_CLIENT_ID` + `PLAY_OAUTH_CLIENT_SECRET` + `PLAY_OAUTH_REFRESH_TOKEN`. Add `"PLAY_ALLOW_WRITES": "true"` for the write tools, `"PLAY_DEVELOPER_ID"` for the user tools and `"PLAY_REPORTS_BUCKET"` for the statistics tools.
 
 ### Option 3: Self-hosted HTTP
 
@@ -103,13 +106,23 @@ curl -X POST https://your-host/googleplayconsole/mcp \
 
 ## Good to know
 
-- **Two Google APIs.** Publishing (releases, listings, reviews, monetization) uses the Google Play Android Developer API; vitals, crash reports and the list of apps use the Play Developer Reporting API. Enable both in the key's Cloud project; `play_hello` checks each.
+- **Two Google APIs, plus Cloud Storage.** Publishing (releases, listings, reviews, monetization) uses the Google Play Android Developer API; vitals, crash reports and the list of apps use the Play Developer Reporting API. Enable both in the key's Cloud project; `play_hello` checks each. The statistics tools read Play's bulk reports from Cloud Storage (read-only).
 - **Apps** are named by package name. The publishing API can't list apps, so `play_list_apps` uses the Reporting API.
 - **Reviews:** Google only returns reviews from about the last 7 days, with text, for production. Replies are public, at most 350 characters, and replace any earlier reply.
 - **Vitals** are per day in Pacific time and lag a day or two; without an end date, queries end on the newest day with data. Crash-report searches use UTC (Google's own default window is only 24 hours; this server uses 7 days).
 - **Catalog changes** (subscriptions, one-time products) are live immediately and need a `regions_version` (`play_convert_region_prices` returns it).
 - **One edit at a time.** Google keeps one open edit per account and app, and opening a new one deletes the old one. Tools that work through an edit (tracks, releases, testers, listings, bundles) therefore run one at a time per app on this server, and a read starts again if Play Console or another program discards its edit. Give CI uploads (EAS Submit, fastlane, Gradle Play Publisher) their own service account, so they and this server never discard each other's edits.
 - **Orders can't be listed:** look them up by order ID or purchase token.
+
+### Statistics
+
+Installs, store listing visitors and conversion, and the rating history are not in either Play API. Play writes them as monthly CSV files to a Cloud Storage bucket that belongs to your developer account, and the statistics tools read those files:
+
+- **The bucket:** Play Console → **Manage account → Play apps reports → Statistics** → **Copy Cloud Storage URI** (older menus: Download reports → Statistics) (`gs://pubsite_prod_rev_...` or `gs://pubsite_prod_...`). Save it in the connection (or pass `reports_bucket`). Without one, the tools try the bucket named after the developer account ID, which only works for some accounts.
+- **The permission:** the service account (or Google account) needs the **account-level** permission "View app information and download bulk reports (read-only)" in Play Console → Users and permissions. Giving it on single apps is not enough, and a new permission can take a while (occasionally a day) to reach Cloud Storage. OAuth refresh tokens also need the `https://www.googleapis.com/auth/devstorage.read_only` scope.
+- **Timing:** Play adds days a few days late, and rewrites the current month's file as it does. Without dates, a call covers the 28 days up to the newest day in the reports.
+- **Counting:** "Daily …" and "… events" columns are summed over the range; levels such as installs on active devices are read on the newest day. Store listing visitors are counted per day, so someone who visits on two days counts twice (Play Console's 28-day view counts them once).
+- **Not included:** the newer figures on Play Console's "Your performance on Play" page (store listing impressions, first opens, monthly active devices, retention) aren't in the bulk reports, and Google offers them through no public API.
 
 ## Authentication modes
 
@@ -119,7 +132,7 @@ curl -X POST https://your-host/googleplayconsole/mcp \
 | Self-hosted | `X-API-Key: <MCP_API_KEY>` + `X-Play-Service-Account` (JSON or base64), or `X-Play-Client-Id` + `X-Play-Client-Secret` + `X-Play-Refresh-Token` | the request headers (or the server's `PLAY_*` variables) |
 | Local | stdio | `PLAY_SERVICE_ACCOUNT_FILE` / `PLAY_SERVICE_ACCOUNT_JSON` / `PLAY_OAUTH_*` |
 
-Optional headers in self-hosted mode: `X-Play-Default-Package`, `X-Play-Developer-Id`, `X-Play-Allow-Writes: yes`, `X-Play-Read-Only: true`.
+Optional headers in self-hosted mode: `X-Play-Default-Package`, `X-Play-Developer-Id`, `X-Play-Reports-Bucket`, `X-Play-Allow-Writes: yes`, `X-Play-Read-Only: true`.
 
 ## HTTP endpoints
 
@@ -147,6 +160,7 @@ See [.env.sample](.env.sample) for the full list. The main ones:
 | `PLAY_OAUTH_CLIENT_ID`, `PLAY_OAUTH_CLIENT_SECRET`, `PLAY_OAUTH_REFRESH_TOKEN` | OAuth sign-in |
 | `PLAY_DEFAULT_PACKAGE` | App used when a tool call has no `package_name` |
 | `PLAY_DEVELOPER_ID` | Developer account for the user tools |
+| `PLAY_REPORTS_BUCKET` | Bulk-reports bucket (`gs://pubsite_prod_...`) for the statistics tools |
 | `PLAY_ALLOW_WRITES` | `true` enables the write tools |
 | `MCP_HOST_PORT` | Host port for Docker (default `8105`) |
 
@@ -171,9 +185,10 @@ src/
   index.ts            per-request server factory, tool registration, write gating
   google/
     auth.ts           service account JWT (RS256) and OAuth refresh sign-in
-    client.ts         fetch-based client for both Play APIs (host allowlist, safe retries, limits)
+    client.ts         fetch-based client for both Play APIs and Cloud Storage (host allowlist, safe retries, limits)
     edits.ts          the edits workflow: one edit per call, cleanup, unknown-outcome commits
     safety.ts         production guard, rollout percentages, keeping releases that must stay
+    reports.ts        Play's bulk reports in Cloud Storage: bucket rules, CSV reading, date ranges, totals
     errors.ts         Google errors → fix-it messages
     dates.ts          Pacific and UTC dates for the Reporting API
     types.ts          the parts of Google's responses the tools read

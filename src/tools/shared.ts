@@ -32,6 +32,7 @@ export type ToolGroup =
   | 'listings'
   | 'reviews'
   | 'vitals'
+  | 'stats'
   | 'subscriptions'
   | 'products'
   | 'purchases'
@@ -47,6 +48,7 @@ export const TOOL_GROUPS: Record<ToolGroup, string> = {
   listings: 'Store listings (text per language), contact details and listing images',
   reviews: 'User reviews and developer replies',
   vitals: 'Android vitals (crash, ANR, performance, battery, memory), anomalies and crash reports',
+  stats: "Installs, store listing performance and rating history from Play's monthly bulk reports (Cloud Storage)",
   subscriptions: 'Subscription products, base plans and offers',
   products: 'One-time products (in-app purchases), their offers and regional price conversion',
   purchases: 'Orders and purchases: look-ups, refunds, acknowledgements and subscription changes',
@@ -68,6 +70,8 @@ export interface ToolContext {
   defaultPackage?: string;
   /** Developer account used by the user tools when a call leaves out developer_id. */
   defaultDeveloperId?: string;
+  /** Cloud Storage bucket of Play's bulk reports (pubsite_prod_...), used by the statistics tools. */
+  reportsBucket?: string;
   /** Who we sign in as, e.g. "service account bot@proj.iam.gserviceaccount.com" (no secrets). */
   account?: string;
   /** Why there is no usable connection, if so. */
@@ -334,6 +338,17 @@ export const developerIdSchema = () =>
     .describe(
       "Developer account ID: the number in the Play Console URL, play.google.com/console/developers/<id>. Defaults to the " +
         "connection's developer ID, if one is set.",
+    );
+
+export const reportsBucketSchema = () =>
+  z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .describe(
+      "The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Manage " +
+        "account → Play apps reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket.",
     );
 
 /** The developer account for a call: the given developer_id or the connection's default. */

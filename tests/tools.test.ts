@@ -18,7 +18,7 @@ const apps = (app: FakeApp = stagedProduction()) => ({ apps: { [PKG]: app } });
 // =============================================================================
 
 test('every tool is prefixed, unique, documented and annotated', () => {
-  assert.equal(ALL_TOOLS.length, 93);
+  assert.equal(ALL_TOOLS.length, 96);
   const names = new Set<string>();
   for (const tool of ALL_TOOLS) {
     assert.match(tool.name, /^play_[a-z_]+$/, tool.name);
@@ -95,10 +95,10 @@ test('no tool takes a file path or URL to fetch (hosted mode never touches local
 });
 
 test('write tools are only registered when the connection allows writes', async () => {
-  assert.equal(selectTools(false).length, 42);
+  assert.equal(selectTools(false).length, 45);
   const readOnly = await connect({ connection: { credentials: {}, allowWrites: false } });
   const names = (await readOnly.client.listTools()).tools.map(t => t.name);
-  assert.equal(names.length, 42);
+  assert.equal(names.length, 45);
   assert.ok(names.includes('play_list_tracks'));
   assert.ok(!names.includes('play_create_release') && !names.includes('play_refund_order') && !names.includes('play_reply_to_review'));
   await readOnly.close();
