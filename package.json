@@ -1,6 +1,6 @@
 {
   "name": "mcp-googleplayconsole",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MCP server for the Google Play Console: releases and staged rollouts (with a production dry-run guard), tracks and testers, store listings, reviews and replies, Android vitals and crash reports, install and store listing statistics from Play's bulk reports, subscriptions, one-time products, orders and purchases, users and permissions, app recovery and data safety. Hosted via mcp-key-service or run locally over stdio.",
   "type": "module",
   "main": "dist/index.js",

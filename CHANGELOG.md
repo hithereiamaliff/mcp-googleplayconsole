@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1 (2026-12-11)
+
+Found in the first live run of the statistics tools.
+
+- A Google token without the Cloud Storage scope (for example an OAuth refresh token made before 1.1.0) is now reported as such. Cloud Storage answers it with a bare "Insufficient Permission", which was read as a missing Play Console permission. The statistics tools stop at the first bucket instead of trying the other guessed name, and `play_hello` says it once, without listing the bucket.
+- `play_get_store_performance` by country read every row as "(not set)": Play's file calls the column "Country / region". Column names now ignore the spacing around "/".
+- `play_get_install_stats` leaves out old columns Google no longer fills (Daily Device Uninstalls, Daily Device Upgrades, Total User Installs...) when the data proves it, for example 0 uninstalls on every day while Uninstall events counts 31, and says so in a note (`not_filled_by_google` in JSON).
+- `play_get_rating_stats` explains that an app without ratings has no ratings reports yet.
+- JSON output of the statistics tools lists the report's columns, so a format change by Google can be seen.
+
 ## 1.1.0 (2026-12-10)
 
 Statistics from Play's bulk reports. Neither Play API returns installs or store listing traffic, but Play writes them, with the rating history, as monthly CSV files to a Cloud Storage bucket of the developer account. Three read-only tools read those files (96 tools: 45 read, 51 write):

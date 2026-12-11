@@ -185,10 +185,18 @@ export function apiError(status: number, body: GoogleErrorBody | undefined, ctx:
           'that message names, wait a few minutes, then try again.',
       );
     }
-    // Cloud Storage says "Provided scope(s) are not authorized"; Google's newer front end "insufficient authentication scopes".
-    if (/scope\(s\) are not authorized|insufficient authentication scopes/.test(lower) || lowerReasons.some(r => r.includes('access_token_scope_insufficient'))) {
+    // A token without a Cloud Storage scope. Cloud Storage answers a plain "Insufficient Permission" (reason
+    // insufficientPermissions; seen with an OAuth refresh token made before the statistics tools) or "Provided
+    // scope(s) are not authorized"; Google's newer front end says "insufficient authentication scopes". Missing
+    // bucket access reads differently ("... does not have storage.objects.list access ..."). It is a sign-in
+    // problem, not one of the bucket, so it is reported as 'auth'.
+    if (
+      lower.trim() === 'insufficient permission' ||
+      /scope\(s\) are not authorized|insufficient authentication scopes/.test(lower) ||
+      lowerReasons.some(r => r.includes('access_token_scope_insufficient') || r === 'insufficientpermissions')
+    ) {
       return make(
-        'permission',
+        'auth',
         'This connection\'s Google token has no Cloud Storage access, which Play\'s bulk reports need. For an OAuth refresh ' +
           'token, create a new one that also has https://www.googleapis.com/auth/devstorage.read_only. ' +
           ctx.credentialHint,
@@ -221,8 +229,7 @@ export function apiError(status: number, body: GoogleErrorBody | undefined, ctx:
       );
     }
     // An OAuth token without the right scope.
-    // Cloud Storage says "Provided scope(s) are not authorized"; Google's newer front end "insufficient authentication scopes".
-    if (/scope\(s\) are not authorized|insufficient authentication scopes/.test(lower) || lowerReasons.some(r => r.includes('access_token_scope_insufficient'))) {
+    if (lower.includes('insufficient authentication scopes') || lowerReasons.some(r => r.includes('access_token_scope_insufficient'))) {
       return make(
         'permission',
         `This connection's Google token has no access to the ${label.name}. For an OAuth refresh token, create a new one with ` +
