@@ -300,7 +300,8 @@ const SKIPPED_COLUMNS = new Set(['date', 'package name']);
 export function parseReport(text: string): ParsedReport {
   const table = parseCsv(text);
   if (!table.length) return { columns: [], rows: [] };
-  const names = table[0].map(name => name.replace(/^﻿/, '').replace(/\s+/g, ' ').trim());
+  // Spacing varies between files ("Country / region", "Country/region"): one name for both.
+  const names = table[0].map(name => name.replace(/^﻿/, '').replace(/\s+/g, ' ').replace(/\s*\/\s*/g, '/').trim());
   const keys = names.map(name => name.toLowerCase());
   const dateIndex = keys.indexOf('date');
   if (dateIndex < 0) throw new PlayError('upstream', 'A report file has no Date column, so this server can\'t read it.');
@@ -436,7 +437,10 @@ export async function loadReport(client: PlayClient, opts: LoadReportOptions): P
       'not_found',
       breakdowns.size
         ? `${where} has no ${spec.label} reports for ${opts.packageName} by ${opts.dimension}. Breakdowns it has: ${[...breakdowns].sort().join(', ')}.`
-        : `${where} has no ${spec.label} reports for ${opts.packageName}. Check the package name: Play writes an app's first ` +
+        : opts.kind === 'ratings'
+          ? `${where} has no ratings reports for ${opts.packageName}: Play writes them once the app has ratings (a few days ` +
+            'late). If it has some, check the package name.'
+          : `${where} has no ${spec.label} reports for ${opts.packageName}. Check the package name: Play writes an app's first ` +
             'reports a few days after its first installs, and the bucket only holds this developer account\'s apps.',
     );
   }

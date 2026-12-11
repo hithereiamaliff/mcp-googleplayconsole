@@ -143,6 +143,7 @@ function coverageJson(data: ReportData) {
     days_without_rows: data.daysWithoutRows,
     missing_months: data.missingMonths.map(monthLabel),
     files: data.files.map(f => ({ name: f.name, updated: f.updated })),
+    columns: data.columns.map(c => c.name),
   };
 }
 
@@ -193,6 +194,28 @@ const INSTALL_PRIORITY = [
   'total user installs',
 ];
 
+/**
+ * Old install columns Google no longer fills (seen live in 2026: 0 on every row), each with a column that
+ * proves it: e.g. Daily Device Uninstalls can't be 0 on every day while Uninstall events counts some.
+ */
+const UNFILLED_CHECKS: Array<[legacy: string, proof: string]> = [
+  ['daily device uninstalls', 'uninstall events'],
+  ['daily device upgrades', 'update events'],
+  ['total user installs', 'daily user installs'],
+  ['current user installs', 'daily user installs'],
+  ['current device installs', 'install events'],
+];
+
+/** The legacy columns that are 0 (or empty) on every row while their proof column has counts. */
+function unfilledColumns(data: ReportData, metrics: MetricColumn[]): MetricColumn[] {
+  const byKey = new Map(metrics.map(m => [m.key, m]));
+  const zeroEverywhere = (key: string) => data.rows.every(row => !cellNumber(row.values[key]));
+  const hasCounts = (key: string) => data.rows.some(row => (cellNumber(row.values[key]) ?? 0) > 0);
+  return UNFILLED_CHECKS.filter(([legacy, proof]) => byKey.has(legacy) && byKey.has(proof) && zeroEverywhere(legacy) && hasCounts(proof)).map(
+    ([legacy]) => byKey.get(legacy)!,
+  );
+}
+
 export const getInstallStats = defineTool({
   name: 'play_get_install_stats',
   title: 'Get install statistics',
@@ -213,10 +236,17 @@ export const getInstallStats = defineTool({
   annotations: READ_ONLY,
   async handler(args, ctx) {
     const { pkg, data } = await load(ctx, args, 'installs', args.dimension);
-    const metrics = ordered(
+    const allMetrics = ordered(
       metricColumns(data).filter(m => m.kind === 'flow' || m.kind === 'stock'),
       INSTALL_PRIORITY,
     );
+    const unfilled = unfilledColumns(data, allMetrics);
+    const metrics = allMetrics.filter(m => !unfilled.includes(m));
+    const unfilledNote = unfilled.length
+      ? `Not shown: ${unfilled.map(m => m.name).join(', ')}, which ${unfilled.length === 1 ? 'is' : 'are'} 0 on every day while ` +
+        'the matching "… events" or user column has counts: Google no longer fills ' +
+        `${unfilled.length === 1 ? 'it' : 'them'}. Install events, Uninstall events and Update events have the counts.`
+      : undefined;
     const group = dimensionColumn(data);
     const { groups, total } = summarize(data, group, metrics);
     const sortKey = metrics[0]?.key;
@@ -272,7 +302,7 @@ export const getInstallStats = defineTool({
         );
         if (daily.truncated) lines.push('', `_Only the first ${MAX_DAILY_ROWS} rows: ask for fewer days or a smaller limit._`);
       }
-      const notes = coverageNotes(data);
+      const notes = [...coverageNotes(data), ...(unfilledNote ? [unfilledNote] : [])];
       if (notes.length) lines.push('', ...notes.map(n => `- ${n}`));
       lines.push('', '_From Play\'s monthly bulk reports in Cloud Storage. Device counts are devices; "user" columns count Google accounts._');
       return lines.join('\n');
@@ -298,7 +328,8 @@ export const getInstallStats = defineTool({
             ...(daily.truncated ? { daily_truncated: true } : {}),
           }
         : {}),
-      notes: coverageNotes(data),
+      ...(unfilled.length ? { not_filled_by_google: unfilled.map(m => m.name) } : {}),
+      notes: [...coverageNotes(data), ...(unfilledNote ? [unfilledNote] : [])],
     });
 
     return formatResult(args.response_format, markdown, json);
@@ -327,7 +358,8 @@ interface StoreGroup {
 function storeGroupOf(groupBy: StoreGroupBy, values: Record<string, string>): Pick<StoreGroup, 'label' | 'parts'> | undefined {
   switch (groupBy) {
     case 'country': {
-      const country = values['country'] || values['country/region'] || '(not set)';
+      const key = Object.keys(values).find(k => k === 'country' || k === 'country/region') ?? Object.keys(values).find(k => k.startsWith('country'));
+      const country = (key && values[key]) || '(not set)';
       return { label: country, parts: { country } };
     }
     case 'traffic_source': {

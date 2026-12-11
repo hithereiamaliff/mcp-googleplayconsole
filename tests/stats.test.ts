@@ -63,7 +63,7 @@ const FILES: Record<string, string | Buffer> = {
     ),
   'stats/store_performance/store_performance_com.example.app_202611_country.csv': utf16(
     csv(
-      'Date,Package name,Country/region,Store listing acquisitions,Store listing visitors,Store listing conversion rate',
+      'Date,Package name,Country / region,Store listing acquisitions,Store listing visitors,Store listing conversion rate',
       `2026-11-01,${PKG},MY,8,70,11.43%`,
       `2026-11-01,${PKG},SG,1,12,8.33%`,
       `2026-11-02,${PKG},MY,4,33,12.12%`,
@@ -180,6 +180,8 @@ test('install stats: the newest days by default, flows summed, levels read on th
   assert.equal(out.aggregation.daily_device_installs, 'sum over the range');
   assert.equal(out.aggregation.active_device_installs, 'value on data_through');
   assert.equal(out.days_without_rows.length, 23);
+  assert.ok(out.columns.includes('Daily Device Installs') && !out.columns.includes('Package Name'), 'JSON lists the columns read');
+  assert.equal(out.not_filled_by_google, undefined, 'columns with counts are all shown');
   assert.deepEqual(out.missing_months, []);
 
   // One listing of this app's install files, then the two months in the range: never the other app or the country file.
@@ -221,6 +223,38 @@ test('install stats by country: the largest first, an All row, and months withou
   assert.match(missing.text, /has no installs reports for com\.example\.app by carrier\. Breakdowns it has: country, overview\./);
   const unknownApp = await call('play_get_install_stats', { package_name: 'com.example.other' });
   assert.match(unknownApp.text, /has no installs reports for com\.example\.other\. Check the package name/);
+  const noRatings = await call('play_get_rating_stats', { package_name: 'com.example.other' });
+  assert.match(noRatings.text, /has no ratings reports for com\.example\.other: Play writes them once the app has ratings/);
+  await close();
+});
+
+test('install columns Google no longer fills are left out when the data proves it', async () => {
+  const header = 'Date,Package Name,Daily Device Installs,Daily Device Uninstalls,Daily Device Upgrades,Total User Installs,Daily User Installs,Install events,Uninstall events,Update events,Active Device Installs';
+  const files = {
+    'stats/installs/installs_com.example.app_202612_overview.csv': utf16(
+      csv(header, `2026-12-01,${PKG},5,0,0,0,4,6,2,1,50`, `2026-12-02,${PKG},7,0,0,0,6,8,0,0,55`),
+    ),
+  };
+  const { call, close } = await connectWith(reportsGoogle({}, files));
+  const md = await call('play_get_install_stats', { start_date: '2026-12-01', end_date: '2026-12-02' });
+  assert.equal(md.isError, false, md.text);
+  assert.doesNotMatch(md.text, /\| Daily Device Uninstalls|\| Daily Device Upgrades|\| Total User Installs/);
+  assert.match(md.text, /\| Uninstall events \(total\) \| 2 \|/);
+  assert.match(md.text, /Not shown: Daily Device Uninstalls, Daily Device Upgrades, Total User Installs, which are 0 on every day/);
+  const json = (await call('play_get_install_stats', { start_date: '2026-12-01', end_date: '2026-12-02', response_format: 'json' })).json;
+  assert.deepEqual(json.not_filled_by_google, ['Daily Device Uninstalls', 'Daily Device Upgrades', 'Total User Installs']);
+  assert.equal(json.totals.daily_device_uninstalls, undefined);
+  assert.equal(json.totals.install_events, 14);
+
+  // A real zero (no uninstall events either) is a count, and stays.
+  const quiet = {
+    'stats/installs/installs_com.example.app_202612_overview.csv': utf16(csv(header, `2026-12-01,${PKG},5,0,1,9,4,6,0,1,50`)),
+  };
+  const second = await connectWith(reportsGoogle({}, quiet));
+  const kept = (await second.call('play_get_install_stats', { start_date: '2026-12-01', end_date: '2026-12-01', response_format: 'json' })).json;
+  assert.equal(kept.totals.daily_device_uninstalls, 0);
+  assert.equal(kept.not_filled_by_google, undefined);
+  await second.close();
   await close();
 });
 
