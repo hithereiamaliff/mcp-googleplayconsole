@@ -50,7 +50,7 @@ A service account is a robot Google account. Nothing expires, and you choose exa
 
 New permissions usually apply within minutes, occasionally up to a day for a brand-new service account (Cloud Storage access to the reports bucket can take the longest). Until then calls fail with "The caller does not have permission". You no longer need to link the Cloud project in Play Console's "API access" page.
 
-**For the statistics tools, copy the reports bucket:** Play Console → **Download reports → Statistics** → **Copy Cloud Storage URI** (`gs://pubsite_prod_rev_<number>` or `gs://pubsite_prod_<number>`; the number is often not your developer account ID). Save it in the connection's **Reports Bucket**, `PLAY_REPORTS_BUCKET` locally or `X-Play-Reports-Bucket` when self-hosting. No API reveals it; without it, the tools guess from the developer account ID, which works only for some accounts.
+**For the statistics tools, copy the reports bucket:** Play Console → **Manage account → Play apps reports → Statistics** → **Copy Cloud Storage URI** (older menus: Download reports → Statistics) (`gs://pubsite_prod_rev_<number>` or `gs://pubsite_prod_<number>`; the number is often not your developer account ID). Save it in the connection's **Reports Bucket**, `PLAY_REPORTS_BUCKET` locally or `X-Play-Reports-Bucket` when self-hosting. No API reveals it; without it, the tools guess from the developer account ID, which works only for some accounts.
 
 Note: an app can only be managed through the API after its first release was created in Play Console.
 
@@ -64,7 +64,7 @@ https://www.googleapis.com/auth/playdeveloperreporting
 https://www.googleapis.com/auth/devstorage.read_only
 ```
 
-(A refresh token made before the statistics tools existed has no Cloud Storage scope: everything else keeps working, and `play_hello` tells you to make a new one if you want statistics.)
+(A refresh token made before the statistics tools existed has no Cloud Storage scope: everything else keeps working, and `play_hello` tells you to make a new one if you want statistics. Paste the new token with **Edit** on the connection in the key portal: the key and its URL stay the same.)
 
 To make the refresh token in [OAuth Playground](https://developers.google.com/oauthplayground): open the settings (gear icon), tick **Use your own OAuth credentials** and enter the client ID and secret; paste the scopes into **Input your own scopes** (space-separated), **Authorize APIs** and sign in with a Google account that has the Play Console permissions you need; then **Exchange authorization code for tokens** and copy the refresh token.
 
@@ -79,7 +79,7 @@ Use the client ID, client secret and refresh token in the key portal's three OAu
    - paste the service account JSON (option A), or fill in the OAuth Client ID, Client Secret and Refresh Token (option B);
    - optionally set a **Default App** (package name, e.g. `com.example.app`) so tools work without naming the app;
    - optionally set your **Developer Account ID** (the number in your Play Console URL, `play.google.com/console/developers/<number>`) so the user and permission tools work without naming it;
-   - optionally set the **Reports Bucket** (Play Console → Download reports → Statistics → Copy Cloud Storage URI) for the statistics tools;
+   - optionally set the **Reports Bucket** (Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI) for the statistics tools;
    - type `yes` in **Allow Write Tools** only if the assistant should be able to release, change rollouts, reply to reviews, edit listings or the catalog, or act on purchases. Production releases still run as a dry run until a call confirms them.
 3. Add the server to your MCP client with your personal key:
 
@@ -97,6 +97,8 @@ Use the client ID, client secret and refresh token in the key portal's three OAu
    Clients that support custom headers can keep the key out of the URL: `POST https://mcp.techmavie.digital/googleplayconsole/mcp` with `Authorization: Bearer usr_YOUR_KEY`. Add `?read_only=true` to the URL to hide the write tools for one client even when the connection allows them.
 
 4. Ask the assistant to run `play_hello`. It should list your apps, confirm both APIs work and, with a reports bucket, that it can read the bulk reports.
+
+To change a setting later (a new refresh token, the reports bucket, write tools on or off), use **Edit** on the connection in the key portal. The `usr_` key and its URL stay the same, saved secrets are never shown (leave one empty to keep it), and the server uses the new settings within about a minute.
 
 The hosted server never uploads files or saves downloads: release version codes that CI (Gradle Play Publisher, fastlane `supply`, a GitHub Action) or Play Console already uploaded. The statistics tools read Play's report CSVs into memory.
 
@@ -220,7 +222,7 @@ Hosted mode uses the `google-play-console` connector in [mcp-key-service](https:
 | OAuth Refresh Token (option B) | `play_oauth_refresh_token` | Option B. Made with both Play scopes (plus `devstorage.read_only` for the statistics tools); the OAuth app must be published, or the token expires after 7 days. |
 | Default App (package name) | `play_default_package` | Optional. An Android package name, e.g. `com.example.app`. |
 | Developer Account ID | `play_developer_id` | Optional. The number in the Play Console URL (`play.google.com/console/developers/<number>`), 5 to 25 digits. The default for the user and permission tools. |
-| Reports Bucket | `play_reports_bucket` | Optional. Play's bulk-reports bucket for the statistics tools: `pubsite_prod_...` or its `gs://` URI from Play Console → Download reports → Statistics → Copy Cloud Storage URI. Must match `^(gs://)?pubsite_prod_[a-z0-9_]{1,49}(/.*)?$` (case-insensitive); anything else is ignored. |
+| Reports Bucket | `play_reports_bucket` | Optional. Play's bulk-reports bucket for the statistics tools: `pubsite_prod_...` or its `gs://` URI from Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Must match `^(gs://)?pubsite_prod_[a-z0-9_]{1,49}(/.*)?$` (case-insensitive); anything else is ignored. |
 | Allow Write Tools | `play_allow_writes` | Optional. `yes` shows the write tools. |
 
 The portal checks these when a connection is saved, with the same rules this server applies: a key or all three OAuth values must be there. Only the server ID `google-play-console` can resolve these keys, and the portal gives users the URL `https://mcp.techmavie.digital/googleplayconsole/mcp/usr_...`.
@@ -296,7 +298,7 @@ BASE=https://your-domain/googleplayconsole
 | "update_mask names …, but the … you sent has no such field" | Read the resource first and send the full value of every field named in `update_mask`. |
 | "Google rejected the service account key ('Invalid JWT Signature')" | The key was deleted or disabled. Create a new JSON key. |
 | "Google's quota for this request is used up" | Review reads allow about 200 requests an hour; wait and try again. |
-| "No reports bucket is set…" / "There is no Cloud Storage bucket with this name" / "neither gs://… nor gs://… exists" | The statistics tools need the bulk-reports bucket: Play Console → Download reports → Statistics → Copy Cloud Storage URI. Save it as the connection's Reports Bucket. |
+| "No reports bucket is set…" / "There is no Cloud Storage bucket with this name" / "neither gs://… nor gs://… exists" | The statistics tools need the bulk-reports bucket: Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Save it as the connection's Reports Bucket. |
 | "Google Cloud Storage refused …" | The account lacks the **account-level** permission "View app information and download bulk reports" (app-level isn't enough), the permission hasn't reached Cloud Storage yet (up to a day), or the bucket name is wrong. |
 | "…token has no Cloud Storage access…" | An OAuth refresh token made without `https://www.googleapis.com/auth/devstorage.read_only`. Make a new one with all three scopes. |
 | `502` "returned no Google credentials for this key" | The key-service connection has no key saved. Re-save it in the portal. |

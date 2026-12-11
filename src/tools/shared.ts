@@ -347,8 +347,8 @@ export const reportsBucketSchema = () =>
     .max(200)
     .optional()
     .describe(
-      "The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Download " +
-        "reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket.",
+      "The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Manage " +
+        "account → Play apps reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket.",
     );
 
 /** The developer account for a call: the given developer_id or the connection's default. */

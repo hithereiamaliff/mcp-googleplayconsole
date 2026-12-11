@@ -19,8 +19,8 @@
  *     they are matched by name.
  *   - Reading the bucket needs the account-level permission "View app
  *     information and download bulk reports", and the devstorage.read_only scope.
- *   - No API names an account's bucket: Play Console shows it (Download reports
- *     → Copy Cloud Storage URI).
+ *   - No API names an account's bucket: Play Console shows it (Manage account →
+ *     Play apps reports → Copy Cloud Storage URI; formerly "Download reports").
  *
  * Safety: only buckets named pubsite_prod_... (Play's naming) are read, and only
  * objects whose names this module builds from a report type, a validated

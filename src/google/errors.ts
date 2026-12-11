@@ -102,7 +102,8 @@ const PERMISSION_HINT =
 
 /** Where Play Console shows the bulk-reports bucket. */
 export const FIND_REPORTS_BUCKET =
-  'Copy the bucket from Play Console → Download reports → Statistics → "Copy Cloud Storage URI" (gs://pubsite_prod_...).';
+  'Copy the bucket from Play Console → Manage account → Play apps reports → Statistics → "Copy Cloud Storage URI" ' +
+  '(gs://pubsite_prod_...; older menus call the page Download reports).';
 
 /** What Cloud Storage access to Play's bulk reports needs, for permission errors. */
 const BULK_REPORTS_HINT =

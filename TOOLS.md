@@ -804,7 +804,7 @@ Installs, uninstalls, upgrades and active devices for a date range, from Play's 
 | `days` | integer | No | Length of the range when start_date is left out (default 28 days, max 366) |
 | `daily` | boolean | No | Also list each day (per breakdown value), not only the totals for the range. Default: `false`. |
 | `limit` | integer | No | Most breakdown values (countries, devices, versions...) to list, largest first. Default: `25`. |
-| `reports_bucket` | string | No | The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Download reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket. |
+| `reports_bucket` | string | No | The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket. |
 | `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
 
 ### `play_get_store_performance`
@@ -824,7 +824,7 @@ Store listing visitors, acquisitions (installs from the listing) and conversion 
 | `days` | integer | No | Length of the range when start_date is left out (default 28 days, max 366) |
 | `daily` | boolean | No | Also list each day (per breakdown value), not only the totals for the range. Default: `false`. |
 | `limit` | integer | No | Most groups (sources, countries, search terms, campaigns) to list, largest first. Default: `25`. |
-| `reports_bucket` | string | No | The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Download reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket. |
+| `reports_bucket` | string | No | The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket. |
 | `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
 
 ### `play_get_rating_stats`
@@ -844,7 +844,7 @@ Star rating history from Play's monthly bulk reports: the overall average rating
 | `days` | integer | No | Length of the range when start_date is left out (default 28 days, max 366) |
 | `daily` | boolean | No | Also list each day (per breakdown value), not only the totals for the range. Default: `false`. |
 | `limit` | integer | No | Most breakdown values (countries, devices, versions...) to list, largest first. Default: `25`. |
-| `reports_bucket` | string | No | The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Download reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket. |
+| `reports_bucket` | string | No | The developer account's bulk-reports bucket: 'pubsite_prod_rev_...' or the gs:// URI from Play Console → Manage account → Play apps reports → Statistics → Copy Cloud Storage URI. Defaults to the connection's reports bucket. |
 | `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
 
 ---
