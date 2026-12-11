@@ -131,7 +131,15 @@ export const hello = defineTool({
     } catch {
       // No bucket set and no developer account ID to guess it from.
     }
-    if (candidates.length === 0) {
+    const scopes = client.grantedScopes;
+    const noStorageScope = scopes !== undefined && !scopes.some(scope => STORAGE_SCOPES_THAT_READ.has(scope));
+    if (noStorageScope) {
+      lines.push(
+        `❌ Bulk reports not checked: this OAuth token has no ${STORAGE_READ_SCOPE} scope, so the statistics tools ` +
+          '(installs, store listing performance, ratings) can\'t read Play\'s bulk reports. Create a new refresh token with ' +
+          'all three scopes (androidpublisher, playdeveloperreporting, devstorage.read_only) and save it in the connection.',
+      );
+    } else if (candidates.length === 0) {
       lines.push(
         'ℹ️ Bulk reports not checked: no reports bucket is set, so the statistics tools (play_get_install_stats, ' +
           `play_get_store_performance, play_get_rating_stats) need reports_bucket. ${FIND_REPORTS_BUCKET}`,
@@ -153,16 +161,8 @@ export const hello = defineTool({
       }
     }
 
-    const scopes = client.grantedScopes;
     if (scopes && !scopes.includes(REPORTING_SCOPE)) {
       lines.push('', `⚠️ This OAuth token has no ${REPORTING_SCOPE} scope, so vitals and the app list won't work. Create a new refresh token with both scopes.`);
-    }
-    if (scopes && !scopes.some(scope => STORAGE_SCOPES_THAT_READ.has(scope))) {
-      lines.push(
-        '',
-        `⚠️ This OAuth token has no ${STORAGE_READ_SCOPE} scope, so the statistics tools can't read Play's bulk reports. ` +
-          'Create a new refresh token that also has it.',
-      );
     }
     return textResult(lines.join('\n'));
   },

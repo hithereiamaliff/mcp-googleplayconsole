@@ -405,6 +405,20 @@ test('a refused bucket names the account-level permission; a token without Cloud
   const second = await connectWith(scopes);
   assert.match((await second.call('play_get_rating_stats', {})).text, /no Cloud Storage access.*devstorage\.read_only/);
   await second.close();
+
+  // What Cloud Storage really answers a token without its scope (seen live): "Insufficient Permission". That is the
+  // token, not the bucket, so it is reported once, without blaming the permission and without trying the next guess.
+  const insufficient = fakeGoogle({
+    [`GET /storage/v1/b/${BUCKET}/o`]: () => googleError(403, 'Insufficient Permission', { errors: [{ reason: 'insufficientPermissions', message: 'Insufficient Permission' }] }),
+    [`GET /storage/v1/b/pubsite_prod_${DEVELOPER_ID}/o`]: () => googleError(403, 'Insufficient Permission'),
+  });
+  const third = await connectWith(insufficient, { defaultDeveloperId: DEVELOPER_ID });
+  const noScope = await third.call('play_get_install_stats', {});
+  assert.equal(noScope.isError, true);
+  assert.match(noScope.text, /no Cloud Storage access.*devstorage\.read_only/);
+  assert.doesNotMatch(noScope.text, /account-level permission|a guess from the developer account ID/);
+  assert.equal(storageCalls(insufficient).length, 1, 'the other guessed bucket is not tried');
+  await third.close();
 });
 
 test('hello opens the reports bucket with one small listing', async () => {
@@ -429,14 +443,22 @@ test('hello opens the reports bucket with one small listing', async () => {
   assert.match((await unset.call('play_hello')).text, /ℹ️ Bulk reports not checked: no reports bucket is set/);
   await unset.close();
 
-  // A refresh token made with only the two Play scopes (as before 1.1.0) keeps working; hello says what statistics need.
+  // A refresh token made with only the two Play scopes (as before 1.1.0) keeps working; hello says what statistics
+  // need, once, without listing the bucket (which would only fail for the token's sake).
+  const oauthGoogle = reportsGoogle();
   const oauth = await connect({
-    fetchImpl: fakeGoogle().fetch,
-    connection: { credentials: { clientId: 'cid.apps.googleusercontent.com', clientSecret: 'secret', refreshToken: 'refresh' }, defaultPackage: PKG },
+    fetchImpl: oauthGoogle.fetch,
+    connection: {
+      credentials: { clientId: 'cid.apps.googleusercontent.com', clientSecret: 'secret', refreshToken: 'refresh' },
+      defaultPackage: PKG,
+      reportsBucket: `gs://${BUCKET}`,
+    },
   });
   const text = (await oauth.call('play_hello')).text;
   assert.match(text, /✅ Reporting API/);
-  assert.match(text, /⚠️ This OAuth token has no https:\/\/www\.googleapis\.com\/auth\/devstorage\.read_only scope, so the statistics tools can't read/);
+  assert.match(text, /❌ Bulk reports not checked: this OAuth token has no https:\/\/www\.googleapis\.com\/auth\/devstorage\.read_only scope/);
+  assert.equal(text.match(/devstorage\.read_only scope/g)?.length, 1, 'said once');
   assert.doesNotMatch(text, /no https:\/\/www\.googleapis\.com\/auth\/playdeveloperreporting scope/);
+  assert.equal(storageCalls(oauthGoogle).length, 0);
   await oauth.close();
 });

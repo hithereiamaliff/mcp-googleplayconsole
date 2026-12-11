@@ -170,6 +170,8 @@ export async function listReportObjects(
       return { bucket: candidate, objects: await listObjects(client, candidate.name, prefix, maxResults) };
     } catch (error) {
       if (!(error instanceof PlayError)) throw error;
+      // A sign-in or token problem (e.g. no Cloud Storage scope) is the same for every bucket.
+      if (error.kind === 'auth') throw error;
       if (candidate.source !== 'guess' || (error.kind !== 'not_found' && error.kind !== 'permission')) throw aboutBucket(error, candidate);
       failures.push({ candidate, error });
     }
